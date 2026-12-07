@@ -3,23 +3,48 @@
  *
  *  - Loads models/fizz-bottle.glb (converted from the product FBX in Blender, see scripts/blender/)
  *  - Drag to rotate, scroll / pinch to zoom, double-click to reset the view
- *  - Swaps between the three live colorways (Stone, Onyx, Pacific)
- *  - Water inside the clear vessel, carbonation bubbles ("Fizz it"),
- *    a sip animation ("Take a sip") and a refill
+ *  - Three live colorways (Stone, Onyx, Pacific)
+ *  - The real mechanism, as in the bottle page's "Push to fizz" sequence:
+ *      push button  -> CO₂ releases and the water carbonates
+ *      lid          -> twists off with the canister housing attached
+ *      housing      -> untwists from the lid to reveal the CO₂ canister (links to the canister page)
+ *  - Water with a level that stays flat as the bottle tilts, a sip and a refill
+ *  - Environments: studio, or real outdoor HDRIs (Poly Haven, CC0) projected onto the ground
  *
- * The model's materials are named in Blender so this file can restyle them:
- *   Color_Matte, Color_Gloss (lid, handle, canister column, base), Spout,
- *   Accent (lever lock), Clear (Tritan vessel), Liquid (water volume)
+ * Node / material names come from scripts/blender/fbx_to_web.py:
+ *   nodes:     Body (base), Shell, Liquid, Lid, Button, Housing, Canister
+ *   materials: Color_Matte, Color_Gloss, Spout, Accent, Clear, Liquid, Canister, Canister_Label, Brass
  */
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { GroundedSkybox } from 'three/addons/objects/GroundedSkybox.js';
 
+// Colors sampled from the lifestyle photography
 const COLORWAYS = {
-  stone: { label: 'Stone', matte: '#e9ebec', gloss: '#f4f5f6', spout: '#ffffff', variant: '51846210421021' },
-  onyx: { label: 'Onyx', matte: '#14181d', gloss: '#1a1f25', spout: '#20262d', variant: '51846210388253' },
-  pacific: { label: 'Pacific', matte: '#1a3cc0', gloss: '#1f44cc', spout: '#2a4fd6', variant: '51846210519325' },
+  stone: { label: 'Stone', matte: '#d2cdc3', gloss: '#dad6cd', spout: '#e2ded6' },
+  onyx: { label: 'Onyx', matte: '#141619', gloss: '#1a1c20', spout: '#202328' },
+  pacific: { label: 'Pacific', matte: '#2a33b6', gloss: '#2f3ac4', spout: '#3843cc' },
+};
+
+// Poly Haven HDRIs (CC0). sun = direction of the brightest point, used for the shadow light.
+const ENVIRONMENTS = {
+  studio: { label: 'Studio' },
+  beach: { label: 'Beach', file: 'env/beach-1k.hdr', sun: [-0.929, 0.144, -0.342], intensity: 2.2, exposure: 0.9 },
+  park: { label: 'Park', file: 'env/park-1k.hdr', sun: [0.627, 0.046, 0.778], intensity: 2.6, exposure: 0.85 },
+  city: { label: 'City', file: 'env/city-1k.hdr', sun: [0.71, 0.479, 0.516], intensity: 2.6, exposure: 0.85 },
+  sunset: { label: 'Golden hour', file: 'env/sunset-1k.hdr', sun: [0.807, 0.058, 0.587], intensity: 1.8, exposure: 0.95, warm: true },
+};
+
+const CAPTIONS = {
+  lidOff: 'Twist the lid off. The CO₂ housing comes out with it.',
+  housingOff: 'Untwist the housing from the lid to reach the CO₂ canister.',
+  housingOn: 'Twist the housing back on.',
+  lidOn: 'Twist the lid back onto the bottle.',
+  push: 'Push the button. CO₂ carbonates the water in seconds.',
+  needLid: 'Put the lid back on to fizz.',
 };
 
 const root = document.querySelector('[data-fizz-3d]');
@@ -28,18 +53,20 @@ if (root) init(root);
 function init(root) {
   const stage = root.querySelector('[data-fizz-3d-stage]');
   const status = root.querySelector('[data-fizz-3d-status]');
+  const caption = root.querySelector('[data-fizz-3d-caption]');
+  const card = root.querySelector('[data-fizz-3d-card]');
   const colorLabel = root.querySelector('[data-fizz-3d-color]');
   const swatches = Array.from(root.querySelectorAll('[data-fizz-3d-swatch]'));
-  const btnFizz = root.querySelector('[data-fizz-3d-action="fizz"]');
-  const btnSip = root.querySelector('[data-fizz-3d-action="sip"]');
-  const btnRefill = root.querySelector('[data-fizz-3d-action="refill"]');
-  const btnSpin = root.querySelector('[data-fizz-3d-action="spin"]');
+  const envButtons = Array.from(root.querySelectorAll('[data-fizz-3d-env]'));
+  const hotspots = Array.from(root.querySelectorAll('[data-fizz-3d-hotspot]'));
   const levelMeter = root.querySelector('[data-fizz-3d-level]');
   const cartLink = root.querySelector('[data-fizz-3d-buy]');
+  const btn = (name) => root.querySelector('[data-fizz-3d-action="' + name + '"]');
   const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   const params = new URLSearchParams(location.search);
   let colorKey = COLORWAYS[(params.get('color') || '').toLowerCase()] ? params.get('color').toLowerCase() : 'stone';
+  let envKey = ENVIRONMENTS[(params.get('env') || '').toLowerCase()] ? params.get('env').toLowerCase() : 'studio';
 
   /* ---------- renderer / scene ---------- */
   let renderer;
@@ -55,55 +82,69 @@ function init(root) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.95;
   renderer.localClippingEnabled = true;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   stage.appendChild(renderer.domElement);
-  renderer.domElement.setAttribute('aria-label', 'Interactive 3D model of the Fizz Bottle. Drag to rotate, scroll or pinch to zoom.');
+  renderer.domElement.setAttribute('aria-label', 'Interactive 3D model of the Fizz Bottle. Drag to rotate, scroll or pinch to zoom, click a part to use it.');
   renderer.domElement.setAttribute('role', 'img');
 
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const studioEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environment = studioEnv;
   scene.environmentIntensity = 0.65;
 
   const key = new THREE.DirectionalLight(0xffffff, 1.6);
   key.position.set(0.6, 1.2, 0.9);
+  key.castShadow = true;
+  key.shadow.mapSize.set(1024, 1024);
+  key.shadow.camera.near = 0.1;
+  key.shadow.camera.far = 4;
+  key.shadow.camera.left = key.shadow.camera.bottom = -0.35;
+  key.shadow.camera.right = key.shadow.camera.top = 0.35;
+  key.shadow.bias = -0.0004;
+  key.shadow.radius = 4;
   scene.add(key);
+  scene.add(key.target);
   const rim = new THREE.DirectionalLight(0xc4e3fd, 1.2);
   rim.position.set(-0.8, 0.6, -0.9);
   scene.add(rim);
 
-  const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 20);
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 40);
   const HOME = new THREE.Vector3(0.36, 0.26, 0.62);
+  const BASE_TARGET_Y = 0.145;
   camera.position.copy(HOME);
 
   const controls = new OrbitControls(camera, renderer.domElement);
-  controls.target.set(0, 0.145, 0);
+  controls.target.set(0, BASE_TARGET_Y, 0);
   controls.enableDamping = true;
   controls.dampingFactor = 0.08;
   controls.enablePan = false;
-  controls.minDistance = 0.32;
-  controls.maxDistance = 1.25;
+  controls.minDistance = 0.28;
+  controls.maxDistance = 1.4;
   controls.minPolarAngle = 0.15;
-  controls.maxPolarAngle = Math.PI - 0.35;
+  controls.maxPolarAngle = Math.PI / 2 - 0.02; // stay above the ground
   controls.autoRotate = !reduceMotion;
   controls.autoRotateSpeed = 1.2;
   controls.update();
-
-  let idleTimer = 0;
-  controls.addEventListener('start', () => {
-    controls.autoRotate = false;
-    clearTimeout(idleTimer);
-    setSpin(false);
-  });
+  controls.addEventListener('start', () => setSpin(false));
   renderer.domElement.addEventListener('dblclick', resetView);
 
-  // Soft contact shadow under the bottle
-  const shadow = new THREE.Mesh(
+  // Ground: soft blob in the studio, real shadows outdoors
+  const blob = new THREE.Mesh(
     new THREE.PlaneGeometry(0.34, 0.34),
     new THREE.MeshBasicMaterial({ map: radialTexture(), transparent: true, depthWrite: false, opacity: 0.8 })
   );
-  shadow.rotation.x = -Math.PI / 2;
-  shadow.position.y = 0.0005;
-  scene.add(shadow);
+  blob.rotation.x = -Math.PI / 2;
+  blob.position.y = 0.0005;
+  scene.add(blob);
+  const shadowGround = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.ShadowMaterial({ opacity: 0.45 }));
+  shadowGround.rotation.x = -Math.PI / 2;
+  shadowGround.position.y = 0.0008;
+  shadowGround.receiveShadow = true;
+  shadowGround.visible = false;
+  scene.add(shadowGround);
+  let skybox = null;
 
   // The bottle sits in a pivot so the sip can tilt it from mid-height
   const pivot = new THREE.Group();
@@ -112,72 +153,77 @@ function init(root) {
   const bottle = new THREE.Group();
   bottle.position.set(0, -0.15, 0);
   pivot.add(bottle);
+  const lidRig = new THREE.Group(); // lid + button + housing + canister, turns about the bottle axis
+  const housingRig = new THREE.Group(); // housing, untwists from the lid about the canister axis
+  bottle.add(lidRig);
 
   /* ---------- materials ---------- */
   const mats = {
-    matte: new THREE.MeshPhysicalMaterial({ roughness: 0.55, metalness: 0, specularIntensity: 0.6 }),
-    gloss: new THREE.MeshPhysicalMaterial({ roughness: 0.16, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.08 }),
-    spout: new THREE.MeshPhysicalMaterial({ roughness: 0.3, metalness: 0, clearcoat: 0.4 }),
-    accent: new THREE.MeshStandardMaterial({ color: '#cfd5d9', roughness: 0.6 }),
+    matte: new THREE.MeshPhysicalMaterial({ roughness: 0.5, metalness: 0, specularIntensity: 0.55, sheen: 0.3, sheenRoughness: 0.8 }),
+    gloss: new THREE.MeshPhysicalMaterial({ roughness: 0.22, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.15 }),
+    spout: new THREE.MeshPhysicalMaterial({ roughness: 0.32, metalness: 0, clearcoat: 0.3 }),
+    accent: new THREE.MeshStandardMaterial({ color: '#c9ccce', roughness: 0.55 }),
+    canister: new THREE.MeshPhysicalMaterial({ color: '#2b2d31', roughness: 0.32, metalness: 0.7, clearcoat: 0.4 }),
+    label: new THREE.MeshPhysicalMaterial({ color: '#3a3d42', roughness: 0.45, metalness: 0.4 }),
+    brass: new THREE.MeshStandardMaterial({ color: '#c9a35b', roughness: 0.28, metalness: 1 }),
     clear: new THREE.MeshPhysicalMaterial({
       color: '#ffffff',
-      roughness: 0.04,
+      roughness: 0.02,
       metalness: 0,
       transparent: true,
-      opacity: 0.09,
+      opacity: 0.07,
       specularIntensity: 1,
       clearcoat: 1,
-      clearcoatRoughness: 0.03,
-      envMapIntensity: 1.6,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 2.2,
       depthWrite: false,
       side: THREE.DoubleSide,
     }),
   };
   const levelPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.2);
   const liquidMat = new THREE.MeshPhysicalMaterial({
-    color: '#bfe6ff',
-    roughness: 0.02,
+    color: '#e6f6ff',
+    roughness: 0.0,
     metalness: 0,
     transparent: true,
-    opacity: 0.42,
+    opacity: 0.24,
     side: THREE.DoubleSide,
     depthWrite: false,
     clippingPlanes: [levelPlane],
-    envMapIntensity: 1.2,
+    envMapIntensity: 1.6,
   });
 
-  /* ---------- liquid state ---------- */
-  // Liquid bounds (bottle space), filled in after load
+  /* ---------- liquid ---------- */
   let liqMin = 0.005;
   let liqMax = 0.2;
-  let fill = 0.85; // 0..1 of the vessel's usable height
+  let fill = 0.85;
   let fillTarget = fill;
 
   /* ---------- bubbles ---------- */
-  const MAX_BUBBLES = reduceMotion ? 90 : 260;
-  const bubbleGeo = new THREE.SphereGeometry(1, 10, 8);
   const bubbleMat = new THREE.MeshPhysicalMaterial({
     color: '#ffffff',
     roughness: 0,
     transparent: true,
-    opacity: 0.55,
+    opacity: 0.6,
     depthWrite: false,
     clippingPlanes: [levelPlane],
-    emissive: '#dff4ff',
-    emissiveIntensity: 0.25,
+    emissive: '#e8f6ff',
+    emissiveIntensity: 0.18,
   });
-  const bubbles = new THREE.InstancedMesh(bubbleGeo, bubbleMat, MAX_BUBBLES);
+  const MAX_BUBBLES = reduceMotion ? 90 : 240;
+  const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), bubbleMat, MAX_BUBBLES);
   bubbles.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   bubbles.renderOrder = 2;
   bubbles.frustumCulled = false;
   bubbles.count = 0;
   bottle.add(bubbles);
-  let insidePoints = []; // random points inside the water volume, bottle space
-  const B = []; // bubble state
-  let fizz = 0.12; // carbonation intensity 0..1 (idle trickle)
-  let fizzTarget = 0.12;
+  let cling = null; // bubbles stuck to the inside walls, like the photos
+  let insidePoints = [];
+  const B = [];
+  let fizz = 0.06;
+  let fizzTarget = 0.06;
 
-  /* ---------- droplets for the sip ---------- */
+  /* ---------- sip droplets ---------- */
   const MAX_DROPS = 70;
   const drops = new THREE.InstancedMesh(
     new THREE.SphereGeometry(1, 8, 6),
@@ -194,21 +240,36 @@ function init(root) {
   const tmpV = new THREE.Vector3();
   const spoutLocal = new THREE.Vector3(0.03, 0.288, 0);
 
+  /* ---------- parts / anchors ---------- */
+  const parts = {}; // name -> Object3D
+  const anchors = {}; // hotspot name -> { obj, local: Vector3, normal?: Vector3 }
+  let canisterAxis = new THREE.Vector3(-0.013, 0, 0);
+  const state = { lid: 0, housing: 0, button: 0 };
+  let busy = false;
+
   /* ---------- load ---------- */
   setStatus('Loading 3D bottle…');
-  const loader = new GLTFLoader();
-  loader.load(
+  new GLTFLoader().load(
     root.getAttribute('data-model') || 'models/fizz-bottle.glb',
     (gltf) => {
       const model = gltf.scene;
+      model.updateMatrixWorld(true);
       model.traverse((o) => {
         if (!o.isMesh) return;
         const name = (o.material && o.material.name) || '';
-        if (name === 'Color_Matte') o.material = mats.matte;
-        else if (name === 'Color_Gloss') o.material = mats.gloss;
-        else if (name === 'Spout') o.material = mats.spout;
-        else if (name === 'Accent') o.material = mats.accent;
-        else if (name === 'Clear') {
+        const m = {
+          Color_Matte: mats.matte,
+          Color_Gloss: mats.gloss,
+          Spout: mats.spout,
+          Accent: mats.accent,
+          Canister: mats.canister,
+          Canister_Label: mats.label,
+          Brass: mats.brass,
+        }[name];
+        if (m) {
+          o.material = m;
+          o.castShadow = true;
+        } else if (name === 'Clear') {
           o.material = mats.clear;
           o.renderOrder = 4;
         } else if (name === 'Liquid') {
@@ -218,11 +279,31 @@ function init(root) {
         }
       });
       bottle.add(model);
+      ['Body', 'Shell', 'Liquid', 'Lid', 'Button', 'Housing', 'Canister'].forEach((n) => (parts[n] = model.getObjectByName(n)));
+
+      // Canister axis: the housing and canister turn about it
+      const cb = new THREE.Box3().setFromObject(parts.Canister);
+      const cc = cb.getCenter(new THREE.Vector3());
+      canisterAxis = new THREE.Vector3(cc.x, 0, cc.z);
+      housingRig.position.copy(canisterAxis);
+      lidRig.add(housingRig);
+      // Re-parent, keeping world transforms: Lid + Button + Canister in lidRig, Housing in housingRig
+      ['Lid', 'Button', 'Canister'].forEach((n) => parts[n] && lidRig.attach(parts[n]));
+      parts.Housing && housingRig.attach(parts.Housing);
+
+      // Hotspot anchors (local to the part they follow)
+      const bb = new THREE.Box3().setFromObject(parts.Button);
+      anchors.button = { obj: lidRig, local: new THREE.Vector3((bb.min.x + bb.max.x) / 2, bb.max.y + 0.002, (bb.min.z + bb.max.z) / 2) };
+      anchors.lid = { obj: lidRig, local: new THREE.Vector3(0.0, 0.252, 0.05), normal: new THREE.Vector3(0, 0, 1) };
+      anchors.housing = { obj: housingRig, local: new THREE.Vector3(0, 0.13, 0.02), normal: new THREE.Vector3(0, 0, 1) };
+      anchors.canister = { obj: lidRig, local: new THREE.Vector3(cc.x, cc.y - 0.02, cc.z + 0.017), normal: new THREE.Vector3(0, 0, 1) };
+
       applyColor(colorKey, true);
+      setEnv(envKey);
       root.classList.add('is-ready');
       setStatus('');
       resize();
-      if (!reduceMotion) setTimeout(() => setFizz(0.9, 3200), 600);
+      syncButtons();
     },
     (e) => {
       if (e.total) setStatus('Loading 3D bottle… ' + Math.round((e.loaded / e.total) * 100) + '%');
@@ -234,33 +315,72 @@ function init(root) {
   );
 
   function prepareLiquid(mesh) {
-    // gltf.scene is not in our graph yet, so matrixWorld is the model-space transform (bottle space)
-    mesh.updateWorldMatrix(true, false);
-    mesh.geometry.computeBoundingBox();
-    const bb = mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld);
+    // gltf.scene is not in our graph yet, so matrixWorld is bottle space
+    const geo = mesh.geometry;
+    geo.computeBoundingBox();
+    const bb = geo.boundingBox.clone().applyMatrix4(mesh.matrixWorld);
     liqMin = bb.min.y;
     liqMax = bb.max.y + 0.03; // the modelled water stops below the shoulder; allow filling to it
 
-    // Sample random points inside the water so bubbles start in the water, not in the canister
+    // Random points inside the water, for rising bubbles
     const ray = new THREE.Raycaster();
-    const testMesh = new THREE.Mesh(mesh.geometry, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
+    const testMesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ side: THREE.DoubleSide }));
     testMesh.matrixAutoUpdate = false;
     testMesh.matrix.copy(mesh.matrixWorld);
     testMesh.matrixWorld.copy(mesh.matrixWorld);
-    const size = new THREE.Vector3();
-    bb.getSize(size);
+    const size = bb.getSize(new THREE.Vector3());
     const dir = new THREE.Vector3(1, 0.0001, 0.0002).normalize();
     for (let i = 0; i < 1400 && insidePoints.length < 420; i++) {
-      const p = new THREE.Vector3(
-        bb.min.x + Math.random() * size.x,
-        bb.min.y + 0.004 + Math.random() * (size.y - 0.01),
-        bb.min.z + Math.random() * size.z
-      );
+      const p = new THREE.Vector3(bb.min.x + Math.random() * size.x, bb.min.y + 0.004 + Math.random() * (size.y - 0.01), bb.min.z + Math.random() * size.z);
       ray.set(p, dir);
-      const hits = ray.intersectObject(testMesh, false);
-      if (hits.length % 2 === 1) insidePoints.push(p);
+      if (ray.intersectObject(testMesh, false).length % 2 === 1) insidePoints.push(p);
     }
     for (let i = 0; i < MAX_BUBBLES; i++) B.push(spawnBubble({}, true));
+
+    // Bubbles clinging to the walls and the housing: sample the water's surface, area-weighted
+    const pos = geo.attributes.position;
+    const idx = geo.index;
+    const tri = [];
+    let total = 0;
+    const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3();
+    const triCount = idx ? idx.count / 3 : pos.count / 3;
+    for (let t = 0; t < triCount; t++) {
+      const i0 = idx ? idx.getX(t * 3) : t * 3, i1 = idx ? idx.getX(t * 3 + 1) : t * 3 + 1, i2 = idx ? idx.getX(t * 3 + 2) : t * 3 + 2;
+      a.fromBufferAttribute(pos, i0).applyMatrix4(mesh.matrixWorld);
+      b.fromBufferAttribute(pos, i1).applyMatrix4(mesh.matrixWorld);
+      c.fromBufferAttribute(pos, i2).applyMatrix4(mesh.matrixWorld);
+      n.subVectors(c, b).cross(new THREE.Vector3().subVectors(a, b));
+      const area = n.length() / 2;
+      n.normalize();
+      if (Math.abs(n.y) > 0.5 || area === 0) continue;
+      total += area;
+      tri.push({ a: a.clone(), b: b.clone(), c: c.clone(), n: n.clone(), cum: total });
+    }
+    const COUNT = reduceMotion ? 250 : 650;
+    cling = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), bubbleMat, COUNT);
+    cling.renderOrder = 2;
+    cling.frustumCulled = false;
+    for (let k = 0; k < COUNT; k++) {
+      const r = Math.random() * total;
+      let lo = 0, hi = tri.length - 1;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (tri[mid].cum < r) lo = mid + 1;
+        else hi = mid;
+      }
+      const T = tri[lo];
+      let u = Math.random(), v = Math.random();
+      if (u + v > 1) (u = 1 - u), (v = 1 - v);
+      const p = T.a.clone().multiplyScalar(1 - u - v).addScaledVector(T.b, u).addScaledVector(T.c, v);
+      const rad = 0.0003 + Math.pow(Math.random(), 3) * 0.0011;
+      // Normals may face either way; push toward the water's interior (toward the bottle axis or away from the housing)
+      p.addScaledVector(T.n, -rad * 0.8);
+      dummy.position.copy(p);
+      dummy.scale.setScalar(rad);
+      dummy.updateMatrix();
+      cling.setMatrixAt(k, dummy.matrix);
+    }
+    bottle.add(cling);
   }
 
   function spawnBubble(b, anywhere) {
@@ -268,19 +388,18 @@ function init(root) {
     b.x = p.x;
     b.z = p.z;
     b.y = anywhere ? p.y : liqMin + 0.004 + Math.random() * 0.03;
-    b.r = 0.0005 + Math.random() * Math.random() * 0.0016;
-    b.v = 0.012 + Math.random() * 0.03;
+    b.r = 0.0004 + Math.random() * Math.random() * 0.0011;
+    b.v = 0.01 + Math.random() * 0.022;
     b.ph = Math.random() * Math.PI * 2;
-    b.alive = Math.random();
     return b;
   }
 
   /* ---------- colorways ---------- */
   let colorAnim = null;
-  function applyColor(key, instant) {
-    if (!COLORWAYS[key]) return;
-    colorKey = key;
-    const c = COLORWAYS[key];
+  function applyColor(k, instant) {
+    if (!COLORWAYS[k]) return;
+    colorKey = k;
+    const c = COLORWAYS[k];
     const targets = [
       [mats.matte.color, new THREE.Color(c.matte)],
       [mats.gloss.color, new THREE.Color(c.gloss)],
@@ -289,71 +408,274 @@ function init(root) {
     if (instant || reduceMotion) targets.forEach(([from, to]) => from.copy(to));
     else colorAnim = { t: 0, from: targets.map(([from]) => from.clone()), targets };
     swatches.forEach((s) => {
-      const on = s.getAttribute('data-fizz-3d-swatch') === key;
+      const on = s.getAttribute('data-fizz-3d-swatch') === k;
       s.classList.toggle('is-active', on);
       s.setAttribute('aria-checked', String(on));
       s.tabIndex = on ? 0 : -1;
     });
     if (colorLabel) colorLabel.textContent = c.label;
-    if (cartLink) cartLink.href = 'bottle.html?color=' + key;
-    root.setAttribute('data-colorway', key);
-    const url = new URL(location.href);
-    url.searchParams.set('color', key);
-    history.replaceState(null, '', url);
+    if (cartLink) cartLink.href = 'bottle.html?color=' + k;
+    root.setAttribute('data-colorway', k);
+    updateUrl();
   }
-  swatches.forEach((s, i) => {
-    s.addEventListener('click', () => applyColor(s.getAttribute('data-fizz-3d-swatch')));
-    s.addEventListener('keydown', (e) => {
-      const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
-      if (!step) return;
-      e.preventDefault();
-      const next = swatches[(i + step + swatches.length) % swatches.length];
-      next.focus();
-      applyColor(next.getAttribute('data-fizz-3d-swatch'));
+  radioKeys(swatches, (s) => applyColor(s.getAttribute('data-fizz-3d-swatch')));
+
+  /* ---------- environments ---------- */
+  const rgbe = new RGBELoader();
+  const envCache = {};
+  let envToken = 0;
+  function setEnv(k) {
+    if (!ENVIRONMENTS[k]) return;
+    envKey = k;
+    const env = ENVIRONMENTS[k];
+    envButtons.forEach((b) => {
+      const on = b.getAttribute('data-fizz-3d-env') === k;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-checked', String(on));
+      b.tabIndex = on ? 0 : -1;
     });
+    root.setAttribute('data-env', k);
+    updateUrl();
+    const token = ++envToken;
+    if (!env.file) {
+      applyEnv(null, env);
+      return;
+    }
+    if (envCache[k]) {
+      applyEnv(envCache[k], env);
+      return;
+    }
+    root.classList.add('is-env-loading');
+    rgbe.load(
+      env.file,
+      (tex) => {
+        tex.mapping = THREE.EquirectangularReflectionMapping;
+        envCache[k] = tex;
+        if (token === envToken) applyEnv(tex, env);
+        root.classList.remove('is-env-loading');
+      },
+      undefined,
+      () => {
+        root.classList.remove('is-env-loading');
+        setStatus('That environment could not load.');
+      }
+    );
+  }
+  function applyEnv(tex, env) {
+    if (skybox) {
+      scene.remove(skybox);
+      skybox.geometry.dispose();
+      skybox.material.dispose();
+      skybox = null;
+    }
+    if (!tex) {
+      scene.environment = studioEnv;
+      scene.environmentIntensity = 0.65;
+      renderer.toneMappingExposure = 0.95;
+      key.color.set('#ffffff');
+      key.intensity = 1.6;
+      key.position.set(0.6, 1.2, 0.9);
+      rim.visible = true;
+      blob.visible = true;
+      shadowGround.visible = false;
+      root.classList.remove('is-outdoor');
+      return;
+    }
+    scene.environment = tex;
+    scene.environmentIntensity = 1;
+    renderer.toneMappingExposure = env.exposure;
+    // Ground-projected HDRI: the bottle stands on the scene's own ground
+    skybox = new GroundedSkybox(tex, 1.1, 12);
+    skybox.position.y = 1.1 - 0.001;
+    scene.add(skybox);
+    // Shadow light from the HDRI's sun, raised a little so shadows stay readable
+    const s = new THREE.Vector3().fromArray(env.sun);
+    const el = Math.max(Math.asin(Math.min(1, s.y)), 0.45);
+    const az = Math.atan2(s.z, s.x);
+    key.position.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).multiplyScalar(1.5);
+    key.color.set(env.warm ? '#ffd2a0' : '#fff4e6');
+    key.intensity = env.intensity;
+    rim.visible = false;
+    blob.visible = false;
+    shadowGround.visible = true;
+    root.classList.add('is-outdoor');
+  }
+  radioKeys(envButtons, (b) => setEnv(b.getAttribute('data-fizz-3d-env')));
+
+  /* ---------- tweens ---------- */
+  const tweens = [];
+  function tween(obj, prop, to, ms) {
+    return new Promise((resolve) => {
+      for (let i = tweens.length - 1; i >= 0; i--) if (tweens[i].obj === obj && tweens[i].prop === prop) tweens.splice(i, 1);
+      if (reduceMotion || ms <= 0) {
+        obj[prop] = to;
+        resolve();
+        return;
+      }
+      tweens.push({ obj, prop, from: obj[prop], to, ms, t: 0, resolve });
+    });
+  }
+  const wait = (ms) => new Promise((r) => setTimeout(r, reduceMotion ? 0 : ms));
+
+  /* ---------- mechanism ---------- */
+  async function setLid(open) {
+    if (!open && state.housing > 0) await setHousing(false);
+    showCaption(open ? 'lidOff' : 'lidOn');
+    await tween(state, 'lid', open ? 1 : 0, 1700);
+    syncButtons();
+  }
+  async function setHousing(open) {
+    if (open && state.lid < 1) await setLid(true);
+    showCaption(open ? 'housingOff' : 'housingOn');
+    await tween(state, 'housing', open ? 1 : 0, 1500);
+    card && card.classList.toggle('is-open', open);
+    syncButtons();
+  }
+  async function pushButton() {
+    if (state.lid > 0.01) {
+      showCaption('needLid');
+      return;
+    }
+    showCaption('push');
+    await tween(state, 'button', 1, 140);
+    fizzBurst();
+    await wait(260);
+    await tween(state, 'button', 0, 220);
+  }
+  function fizzBurst() {
+    if (fill < 0.05) fillTarget = 0.85;
+    fizzTarget = 1;
+    clearTimeout(fizzBurst.t);
+    fizzBurst.t = setTimeout(() => (fizzTarget = 0.06), 3800);
+  }
+  async function howItWorks() {
+    if (busy) return;
+    busy = true;
+    setSpin(false);
+    await setLid(true);
+    await setHousing(true);
+    await wait(1800);
+    await setHousing(false);
+    await setLid(false);
+    await wait(300);
+    await pushButton();
+    busy = false;
+  }
+  function run(fn) {
+    return () => {
+      if (busy) return;
+      busy = true;
+      setSpin(false);
+      Promise.resolve(fn()).finally(() => (busy = false));
+    };
+  }
+
+  const actions = {
+    fizz: run(pushButton),
+    lid: run(() => setLid(state.lid < 0.5)),
+    housing: run(() => setHousing(state.housing < 0.5)),
+    how: howItWorks,
+    sip: run(startSip),
+    refill: () => {
+      fillTarget = 0.85;
+    },
+    spin: () => setSpin(!controls.autoRotate),
+  };
+  root.querySelectorAll('[data-fizz-3d-action]').forEach((b) => {
+    const fn = actions[b.getAttribute('data-fizz-3d-action')];
+    fn && b.addEventListener('click', fn);
+  });
+  hotspots.forEach((h) => {
+    const map = { button: actions.fizz, lid: actions.lid, housing: actions.housing };
+    const fn = map[h.getAttribute('data-fizz-3d-hotspot')];
+    fn && h.addEventListener('click', fn);
   });
 
-  /* ---------- actions ---------- */
-  let fizzTimer = 0;
-  function setFizz(amount, ms) {
-    fizzTarget = amount;
-    clearTimeout(fizzTimer);
-    fizzTimer = setTimeout(() => (fizzTarget = 0.12), ms);
+  function syncButtons() {
+    const lidBtn = btn('lid');
+    const housingBtn = btn('housing');
+    if (lidBtn) {
+      lidBtn.textContent = state.lid > 0.5 ? 'Put the lid on' : 'Twist off the lid';
+      lidBtn.setAttribute('aria-pressed', String(state.lid > 0.5));
+    }
+    if (housingBtn) {
+      housingBtn.textContent = state.housing > 0.5 ? 'Close the housing' : 'Reveal the CO₂ canister';
+      housingBtn.setAttribute('aria-pressed', String(state.housing > 0.5));
+    }
+    root.classList.toggle('is-lid-off', state.lid > 0.5);
+    root.classList.toggle('is-housing-off', state.housing > 0.5);
   }
 
-  let sip = null; // { t, phase }
-  function startSip() {
+  // Click a part of the model
+  const raycaster = new THREE.Raycaster();
+  const ndc = new THREE.Vector2();
+  let downAt = null;
+  renderer.domElement.addEventListener('pointerdown', (e) => (downAt = { x: e.clientX, y: e.clientY }));
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
+    const hit = pick(e);
+    if (hit === 'Button') actions.fizz();
+    else if (hit === 'Lid') actions.lid();
+    else if (hit === 'Housing' || hit === 'Canister') actions.housing();
+  });
+  renderer.domElement.addEventListener('pointermove', (e) => {
+    if (e.buttons) return;
+    const hit = pick(e);
+    renderer.domElement.style.cursor = hit && hit !== 'Body' && hit !== 'Shell' ? 'pointer' : '';
+  });
+  function pick(e) {
+    if (!parts.Lid) return null;
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const targets = [parts.Button, parts.Lid, parts.Housing, parts.Canister, parts.Body].filter(Boolean);
+    const hits = raycaster.intersectObjects(targets, true);
+    if (!hits.length) return null;
+    let o = hits[0].object;
+    while (o && !['Button', 'Lid', 'Housing', 'Canister', 'Body'].includes(o.name)) o = o.parent;
+    return o ? o.name : null;
+  }
+
+  let captionTimer = 0;
+  function showCaption(k) {
+    if (!caption) return;
+    caption.textContent = CAPTIONS[k] || '';
+    caption.classList.add('is-on');
+    clearTimeout(captionTimer);
+    captionTimer = setTimeout(() => caption.classList.remove('is-on'), 3200);
+  }
+
+  /* ---------- sip ---------- */
+  let sip = null;
+  async function startSip() {
     if (sip || fill < 0.08) return;
-    controls.autoRotate = false;
-    setSpin(false);
+    if (state.lid > 0) await setLid(false);
     sip = { t: 0, drink: Math.min(0.22, fill - 0.04), startFill: fill };
-    setFizz(0.6, 2600);
-  }
-
-  function refill() {
-    fillTarget = 0.85;
-    setFizz(0.35, 2000);
+    fizzTarget = 0.35;
+    setTimeout(() => (fizzTarget = 0.06), 2600);
+    await new Promise((r) => (sip.done = r));
   }
 
   function setSpin(on) {
     controls.autoRotate = on && !reduceMotion;
-    if (btnSpin) btnSpin.setAttribute('aria-pressed', String(controls.autoRotate));
+    const b = btn('spin');
+    if (b) b.setAttribute('aria-pressed', String(controls.autoRotate));
   }
+  setSpin(controls.autoRotate);
 
   function resetView() {
     camera.position.copy(HOME);
-    controls.target.set(0, 0.145, 0);
+    controls.target.set(0, BASE_TARGET_Y, 0);
     controls.update();
   }
 
-  btnFizz && btnFizz.addEventListener('click', () => {
-    if (fill < 0.05) refill();
-    setFizz(1, 3800);
-  });
-  btnSip && btnSip.addEventListener('click', startSip);
-  btnRefill && btnRefill.addEventListener('click', refill);
-  btnSpin && btnSpin.addEventListener('click', () => setSpin(!controls.autoRotate));
-  if (btnSpin) btnSpin.setAttribute('aria-pressed', String(controls.autoRotate));
+  function updateUrl() {
+    const url = new URL(location.href);
+    url.searchParams.set('color', colorKey);
+    if (envKey === 'studio') url.searchParams.delete('env');
+    else url.searchParams.set('env', envKey);
+    history.replaceState(null, '', url);
+  }
 
   /* ---------- loop ---------- */
   const clock = new THREE.Clock();
@@ -363,64 +685,91 @@ function init(root) {
     if (visible) clock.getDelta();
   }).observe(stage);
 
+  const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
+  const seg = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
+
   function frame() {
     requestAnimationFrame(frame);
     if (!visible || document.hidden) return;
     const dt = Math.min(clock.getDelta(), 0.05);
     const t = clock.elapsedTime;
 
-    // Color crossfade
+    for (let i = tweens.length - 1; i >= 0; i--) {
+      const tw = tweens[i];
+      tw.t = Math.min(1, tw.t + (dt * 1000) / tw.ms);
+      tw.obj[tw.prop] = tw.from + (tw.to - tw.from) * ease(tw.t);
+      if (tw.t >= 1) {
+        tweens.splice(i, 1);
+        tw.resolve();
+      }
+    }
+
     if (colorAnim) {
       colorAnim.t = Math.min(1, colorAnim.t + dt / 0.45);
-      const k = easeInOut(colorAnim.t);
+      const k = ease(colorAnim.t);
       colorAnim.targets.forEach(([col, to], i) => col.copy(colorAnim.from[i]).lerp(to, k));
       if (colorAnim.t >= 1) colorAnim = null;
     }
 
-    // Sip: tilt toward the viewer-side, drink, return
+    // Lid: unscrew (1.5 turns, rising a thread pitch), then lift clear of the bottle with the housing
+    const lt = state.lid;
+    const unscrew = seg(lt, 0, 0.45);
+    const lift = seg(lt, 0.4, 1);
+    lidRig.rotation.y = -unscrew * Math.PI * 3;
+    lidRig.position.y = unscrew * 0.01 + lift * 0.21;
+    // Housing: unscrew from the lid, then slide down and aside to reveal the canister
+    const ht = state.housing;
+    const hUnscrew = seg(ht, 0, 0.4);
+    const hSlide = seg(ht, 0.35, 1);
+    housingRig.rotation.y = hUnscrew * Math.PI * 2;
+    housingRig.position.set(canisterAxis.x + hSlide * 0.13, -hUnscrew * 0.008 - hSlide * 0.05, canisterAxis.z);
+    if (parts.Button) parts.Button.position.y = -state.button * 0.0025;
+    // Keep the raised parts framed
+    const wantY = BASE_TARGET_Y + lt * 0.09 + ht * 0.01;
+    controls.target.y += (wantY - controls.target.y) * Math.min(1, dt * 3);
+
+    // Sip
     let tilt = 0;
     if (sip) {
       sip.t += dt;
       const T_UP = 0.9, T_HOLD = 1.5, T_DOWN = 0.9;
-      if (sip.t < T_UP) tilt = easeInOut(sip.t / T_UP);
+      if (sip.t < T_UP) tilt = ease(sip.t / T_UP);
       else if (sip.t < T_UP + T_HOLD) {
         tilt = 1;
-        const k = (sip.t - T_UP) / T_HOLD;
-        fill = fillTarget = sip.startFill - sip.drink * k;
+        fill = fillTarget = sip.startFill - sip.drink * ((sip.t - T_UP) / T_HOLD);
         emitDrops(dt);
-      } else if (sip.t < T_UP + T_HOLD + T_DOWN) tilt = 1 - easeInOut((sip.t - T_UP - T_HOLD) / T_DOWN);
-      else sip = null;
+      } else if (sip.t < T_UP + T_HOLD + T_DOWN) tilt = 1 - ease((sip.t - T_UP - T_HOLD) / T_DOWN);
+      else {
+        sip.done && sip.done();
+        sip = null;
+      }
     }
-    pivot.rotation.z = -tilt * 1.75; // ~100°, spout (+x) goes down
+    pivot.rotation.z = -tilt * 1.75;
     pivot.position.set(tilt * 0.04, 0.15 + tilt * 0.02, 0);
-    pivot.scale.setScalar(1 - tilt * 0.24); // ease back so the tilted bottle stays in frame
+    pivot.scale.setScalar(1 - tilt * 0.24);
 
-    // Fill level eases toward its target (refill)
     if (!sip) fill += (fillTarget - fill) * Math.min(1, dt * 1.6);
     if (levelMeter) levelMeter.style.setProperty('--level', fill.toFixed(3));
 
-    // Water surface: a world-horizontal plane through the fill point on the bottle's axis,
-    // so the water stays level while the bottle tilts.
+    // Water surface: world-horizontal plane through the fill point on the bottle axis
     const ySurf = liqMin + (liqMax - liqMin) * fill;
     bottle.updateWorldMatrix(true, false);
     tmpV.set(0, ySurf, 0).applyMatrix4(bottle.matrixWorld);
     levelPlane.constant = tmpV.y;
-    // Small slosh while the bottle is moving
     levelPlane.normal.set(Math.sin(t * 7) * 0.03 * tilt, -1, 0).normalize();
 
-    // Bubbles
+    // Rising bubbles: a slow trickle, and a real carbonation burst after a push
     fizz += (fizzTarget - fizz) * Math.min(1, dt * 2.5);
-    const active = Math.round(MAX_BUBBLES * Math.min(1, 0.08 + fizz));
-    bubbles.count = B.length ? active : 0;
+    bubbles.count = B.length ? Math.round(MAX_BUBBLES * Math.min(1, 0.06 + fizz)) : 0;
     for (let i = 0; i < bubbles.count; i++) {
       const b = B[i];
-      b.y += b.v * (0.6 + fizz * 1.8) * dt;
+      b.y += b.v * (0.6 + fizz * 1.5) * dt;
       b.ph += dt * 6;
-      const wob = 0.0012 * Math.sin(b.ph);
+      const wob = 0.0008 * Math.sin(b.ph);
       if (b.y > ySurf - 0.001 || b.y > liqMax) spawnBubble(b, false);
       const grow = Math.min(1, (b.y - liqMin) / 0.02);
       dummy.position.set(b.x + wob, b.y, b.z + wob * 0.6);
-      dummy.scale.setScalar(b.r * (0.4 + 0.6 * grow) * (0.7 + fizz * 0.5));
+      dummy.scale.setScalar(b.r * (0.4 + 0.6 * grow));
       dummy.updateMatrix();
       bubbles.setMatrixAt(i, dummy.matrix);
     }
@@ -429,6 +778,31 @@ function init(root) {
     updateDrops(dt);
     controls.update();
     renderer.render(scene, camera);
+    placeHotspots();
+  }
+
+  const hp = new THREE.Vector3();
+  const hn = new THREE.Vector3();
+  const camDir = new THREE.Vector3();
+  function placeHotspots() {
+    if (!hotspots.length) return;
+    const w = stage.clientWidth, h = stage.clientHeight;
+    camera.getWorldDirection(camDir);
+    hotspots.forEach((el) => {
+      const a = anchors[el.getAttribute('data-fizz-3d-hotspot')];
+      if (!a) return;
+      a.obj.updateWorldMatrix(true, false);
+      hp.copy(a.local).applyMatrix4(a.obj.matrixWorld);
+      let facing = 1;
+      if (a.normal) {
+        hn.copy(a.normal).transformDirection(a.obj.matrixWorld);
+        facing = -hn.dot(tmpV.subVectors(hp, camera.position).normalize());
+      }
+      hp.project(camera);
+      const hide = facing < -0.1 || hp.z > 1 || sip;
+      el.style.transform = 'translate(' + ((hp.x * 0.5 + 0.5) * w).toFixed(1) + 'px,' + ((-hp.y * 0.5 + 0.5) * h).toFixed(1) + 'px)';
+      el.classList.toggle('is-hidden', !!hide);
+    });
   }
 
   function emitDrops(dt) {
@@ -469,7 +843,6 @@ function init(root) {
     const h = stage.clientHeight || 1;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
-    // Keep the whole bottle in frame on narrow screens
     camera.fov = w / h < 0.8 ? 40 : 32;
     camera.updateProjectionMatrix();
   }
@@ -483,8 +856,19 @@ function init(root) {
   }
 }
 
-function easeInOut(x) {
-  return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+/** Radio-group behaviour: click to select, arrow keys to move. */
+function radioKeys(list, select) {
+  list.forEach((el, i) => {
+    el.addEventListener('click', () => select(el));
+    el.addEventListener('keydown', (e) => {
+      const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;
+      if (!step) return;
+      e.preventDefault();
+      const next = list[(i + step + list.length) % list.length];
+      next.focus();
+      select(next);
+    });
+  });
 }
 
 function radialTexture() {

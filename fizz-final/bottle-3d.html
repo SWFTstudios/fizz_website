@@ -33,23 +33,46 @@
 <p class="fizz-3d-status" role="status" aria-live="polite" data-fizz-3d-status>Loading 3D bottle…</p>
 <p class="fizz-3d-hint" aria-hidden="true"><span>Drag to rotate</span><span>Scroll or pinch to zoom</span><span>Double-click to reset</span></p>
 <div class="fizz-3d-level" aria-hidden="true" data-fizz-3d-level><span></span></div>
+<div class="fizz-3d-hotspots">
+<button type="button" class="fizz-3d-hotspot is-hidden" data-fizz-3d-hotspot="button"><span class="fizz-3d-dot" aria-hidden="true"></span><span class="fizz-3d-tip">Push to fizz</span></button>
+<button type="button" class="fizz-3d-hotspot is-hidden" data-fizz-3d-hotspot="lid"><span class="fizz-3d-dot" aria-hidden="true"></span><span class="fizz-3d-tip">Twist the lid</span></button>
+<button type="button" class="fizz-3d-hotspot is-hidden" data-fizz-3d-hotspot="housing"><span class="fizz-3d-dot" aria-hidden="true"></span><span class="fizz-3d-tip">Untwist the housing</span></button>
+<a class="fizz-3d-hotspot is-hidden" href="charge.html" data-fizz-3d-hotspot="canister"><span class="fizz-3d-dot" aria-hidden="true"></span><span class="fizz-3d-tip">CO₂ canister &rarr;</span></a>
+</div>
+<p class="fizz-3d-caption" aria-live="polite" data-fizz-3d-caption></p>
+<aside class="fizz-3d-card" data-fizz-3d-card aria-label="CO₂ canister">
+<p class="fizz-3d-card-title">Fizz CO₂ canister</p>
+<p class="fizz-3d-card-copy">Click one into your bottle. One makes about 33 bottles of sparkling water.</p>
+<a class="fizz-3d-card-link" href="charge.html">Shop canisters <span aria-hidden="true">&rarr;</span></a>
+</aside>
 </div>
 <div class="pdp-buybox fizz-3d-panel">
 <nav class="pdp-crumbs" aria-label="Breadcrumb"><a href="shop.html">Shop</a><span aria-hidden="true">/</span><a href="bottle.html">Bottle</a><span aria-hidden="true">/</span><span aria-current="page">3D</span></nav>
 <h1 class="pdp-product-title">Fizz Bottle in 3D</h1>
-<p class="pdp-description">Turn it, zoom into the lid, swap colors. Then hit Fizz to carbonate and take a sip.</p>
+<p class="pdp-description">Turn it, zoom in and swap colors. Press the button on the lid to fizz, twist the lid off, then untwist the housing to see the CO₂ canister inside.</p>
 <div class="pdp-option"><p class="pdp-option-label" id="fizz-3d-color-label">Color: <span data-fizz-3d-color>Stone</span></p>
 <div class="pdp-swatches" role="radiogroup" aria-labelledby="fizz-3d-color-label">
 <button type="button" role="radio" aria-checked="true" aria-label="Stone" title="Stone" data-fizz-3d-swatch="stone" class="pdp-swatch is-white is-active"></button>
 <button type="button" role="radio" aria-checked="false" aria-label="Onyx" title="Onyx" data-fizz-3d-swatch="onyx" class="pdp-swatch is-black" tabindex="-1"></button>
 <button type="button" role="radio" aria-checked="false" aria-label="Pacific" title="Pacific" data-fizz-3d-swatch="pacific" class="pdp-swatch is-blue" tabindex="-1"></button>
 </div></div>
-<div class="fizz-3d-actions" role="group" aria-label="Bottle animations">
-<button type="button" class="fizz-3d-btn is-primary" data-fizz-3d-action="fizz">Fizz it</button>
+<div class="fizz-3d-actions" role="group" aria-label="Bottle controls">
+<button type="button" class="fizz-3d-btn is-primary" data-fizz-3d-action="fizz">Push to fizz</button>
+<button type="button" class="fizz-3d-btn" data-fizz-3d-action="lid" aria-pressed="false">Twist off the lid</button>
+<button type="button" class="fizz-3d-btn" data-fizz-3d-action="housing" aria-pressed="false">Reveal the CO₂ canister</button>
+<button type="button" class="fizz-3d-btn" data-fizz-3d-action="how">How it works</button>
 <button type="button" class="fizz-3d-btn" data-fizz-3d-action="sip">Take a sip</button>
 <button type="button" class="fizz-3d-btn" data-fizz-3d-action="refill">Refill</button>
 <button type="button" class="fizz-3d-btn is-ghost" data-fizz-3d-action="spin" aria-pressed="true">Auto-spin</button>
 </div>
+<div class="pdp-option"><p class="pdp-option-label" id="fizz-3d-env-label">Setting</p>
+<div class="fizz-3d-envs" role="radiogroup" aria-labelledby="fizz-3d-env-label">
+<button type="button" role="radio" aria-checked="true" class="fizz-3d-env is-active" data-fizz-3d-env="studio">Studio</button>
+<button type="button" role="radio" aria-checked="false" class="fizz-3d-env" data-fizz-3d-env="beach" tabindex="-1">Beach</button>
+<button type="button" role="radio" aria-checked="false" class="fizz-3d-env" data-fizz-3d-env="park" tabindex="-1">Park</button>
+<button type="button" role="radio" aria-checked="false" class="fizz-3d-env" data-fizz-3d-env="city" tabindex="-1">City</button>
+<button type="button" role="radio" aria-checked="false" class="fizz-3d-env" data-fizz-3d-env="sunset" tabindex="-1">Sunset</button>
+</div></div>
 <a class="pdp-add-btn fizz-3d-buy" href="bottle.html?color=stone" data-fizz-3d-buy><span>Shop this color</span><span class="pdp-add-total">$50.00</span></a>
 <ul class="pdp-trust"><li>Free shipping on all orders</li><li>30-day hassle-free returns</li><li>Secure Shopify checkout</li></ul>
 </div>

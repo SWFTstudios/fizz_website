@@ -263,17 +263,27 @@ Build output goes to `dist/`; the Worker serves it via the `ASSETS` binding.
 
 ## Bottle 3D viewer (`fizz-final/bottle-3d.html`)
 
-Interactive Fizz Bottle: drag to rotate, scroll or pinch to zoom, double-click to reset. Switches between the three live colorways (Stone, Onyx, Pacific; `?color=` deep-links one), and animates water, carbonation bubbles (**Fizz it**), a sip (**Take a sip**) and a **Refill**. `bottle.html` links to it ("View in 3D") with the selected color, and "Shop this color" links back with `?color=` preselecting the swatch.
+Interactive Fizz Bottle: drag to rotate, scroll or pinch to zoom, double-click to reset. Switches between the three live colorways (Stone, Onyx, Pacific; `?color=` deep-links one) and five settings (Studio, Beach, Park, City, Sunset; `?env=` deep-links one). `bottle.html` links to it ("View in 3D") with the selected color, and "Shop this color" links back with `?color=` preselecting the swatch.
+
+The bottle works like the real one. Click the parts on the model, the hotspots, or the buttons:
+
+- **Push button** on the lid: carbonates the water (bubbles rise from the CO₂ column and cling to the walls). It only fizzes with the lid on.
+- **Lid**: twists off (about 1.5 turns) and lifts, carrying the push button, the canister housing and the canister with it.
+- **Housing**: untwists from the lid to reveal the CO₂ canister. A card and the canister hotspot link to `charge.html`.
+- **How it works** plays the whole sequence; **Take a sip** and **Refill** animate the water.
 
 | Piece | File |
 |-------|------|
 | Page | `fizz-final/bottle-3d.html` |
 | Viewer (three.js r170 via import map on jsDelivr) | `fizz-final/js/fizz-bottle-3d.js` |
 | Styles | `fizz-final/css/fizz-bottle-3d.css` |
-| Model (1.7 MB, ~93k triangles, quantized) | `fizz-final/models/fizz-bottle.glb` |
+| Model (1.8 MB, quantized) | `fizz-final/models/fizz-bottle.glb` |
+| Environments (1k HDRIs, about 1.5 MB each, loaded on demand) | `fizz-final/env/*.hdr` |
 | Blender pipeline (FBX → GLB) | `scripts/blender/fbx_to_web.py`, `scripts/blender/quantize_glb.py` |
 
-The GLB is built from the product FBX (`2026.05.11_Fizz_NZ-SplineAnimation.fbx`) with headless Blender (`pip install bpy`). Materials are renamed so the viewer can restyle them: `Color_Matte` and `Color_Gloss` (lid, handle, canister column, base), `Spout`, `Accent`, `Clear` (Tritan vessel) and `Liquid`. Colorway hex values live in `COLORWAYS` at the top of `fizz-bottle-3d.js`.
+The GLB is built from the product FBX (`2026.05.11_Fizz_NZ-SplineAnimation.fbx`) with headless Blender (`pip install bpy`). Parts are joined into the nodes the viewer animates: `Body` (base), `Shell` (Tritan vessel), `Liquid`, `Lid`, `Button`, `Housing` and `Canister`. Materials are renamed so the viewer can restyle them: `Color_Matte`, `Color_Gloss`, `Spout`, `Accent`, `Clear`, `Liquid`, `Brass`, `Canister`, `Canister_Label`. Colorway hex values (matched to the lifestyle photos) live in `COLORWAYS` at the top of `fizz-bottle-3d.js`, and the environment sun directions in `ENVIRONMENTS`.
+
+Environment HDRIs are CC0 from [Poly Haven](https://polyhaven.com/hdris) (Blouberg Sunrise 2, Pedestrian Overpass, San Giuseppe Bridge, Venice Sunset), downsampled to 1k.
 
 ## Page transitions (Barba + Lottie)
 

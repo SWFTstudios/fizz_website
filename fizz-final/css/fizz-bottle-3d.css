@@ -208,3 +208,236 @@ a.fizz-3d-buy {
 .pdp-3d-link:hover {
   text-decoration: underline;
 }
+
+/* Outdoor HDRI environments: the canvas paints the sky, so drop the dark stage gradient */
+.fizz-3d.is-outdoor .fizz-3d-stage {
+  background: #8fa9b8;
+}
+
+.fizz-3d.is-outdoor .fizz-3d-hint,
+.fizz-3d.is-outdoor .fizz-3d-status {
+  color: #fff;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+}
+
+.fizz-3d.is-env-loading .fizz-3d-stage::after {
+  content: "";
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: fizz-3d-spin 0.8s linear infinite;
+  pointer-events: none;
+}
+
+@keyframes fizz-3d-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Hotspots: positioned by JS with transform from the stage's top-left */
+.fizz-3d-hotspots {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.fizz-3d-hotspot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: -9px 0 0 -9px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #fff;
+  font: inherit;
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+  text-decoration: none;
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  will-change: transform;
+}
+
+.fizz-3d.is-ready .fizz-3d-hotspot {
+  opacity: 1;
+}
+
+.fizz-3d .fizz-3d-hotspot.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.fizz-3d-dot {
+  position: relative;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 0 4px rgba(255, 255, 255, 0.25), 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.fizz-3d-dot::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.7);
+  animation: fizz-3d-pulse 2s ease-out infinite;
+}
+
+@keyframes fizz-3d-pulse {
+  from { transform: scale(0.8); opacity: 1; }
+  to { transform: scale(1.9); opacity: 0; }
+}
+
+.fizz-3d-tip {
+  padding: 0.35rem 0.6rem;
+  border-radius: 999px;
+  background: rgba(7, 14, 18, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+
+.fizz-3d-hotspot:hover .fizz-3d-tip,
+.fizz-3d-hotspot:focus-visible .fizz-3d-tip {
+  opacity: 1;
+  transform: none;
+}
+
+/* The canister hotspot only makes sense once the housing is open */
+.fizz-3d:not(.is-housing-off) [data-fizz-3d-hotspot="canister"] {
+  display: none;
+}
+
+.fizz-3d.is-housing-off [data-fizz-3d-hotspot="canister"] .fizz-3d-tip {
+  opacity: 1;
+  transform: none;
+}
+
+/* Step caption */
+.fizz-3d-caption {
+  position: absolute;
+  left: 50%;
+  top: 1.25rem;
+  max-width: min(90%, 30rem);
+  margin: 0;
+  padding: 0.55rem 1rem;
+  border-radius: 999px;
+  background: rgba(7, 14, 18, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 0.875rem;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transform: translate(-50%, -6px);
+  transition: opacity 0.35s ease, transform 0.35s ease;
+}
+
+.fizz-3d-caption.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Canister card, shown while the housing is open */
+.fizz-3d-card {
+  position: absolute;
+  right: 1.25rem;
+  bottom: 4.5rem;
+  width: min(17rem, calc(100% - 2.5rem));
+  padding: 1rem 1.1rem;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0d1a20;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(10px);
+  transition: opacity 0.35s ease, transform 0.35s ease, visibility 0s linear 0.35s;
+}
+
+.fizz-3d-card.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity 0.35s ease 0.6s, transform 0.35s ease 0.6s, visibility 0s;
+}
+
+.fizz-3d-card-title {
+  margin: 0 0 0.3rem;
+  font-weight: 600;
+  font-size: 0.95rem;
+}
+
+.fizz-3d-card-copy {
+  margin: 0 0 0.75rem;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: #3b4a51;
+}
+
+.fizz-3d-card-link {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Environment chips */
+.fizz-3d-envs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.fizz-3d-env {
+  padding: 0.45rem 0.85rem;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 0.8125rem;
+  cursor: pointer;
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.fizz-3d-env:hover {
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+.fizz-3d-env.is-active {
+  background: #fff;
+  border-color: #fff;
+  color: #0d1a20;
+}
+
+@media (max-width: 767px) {
+  .fizz-3d-card {
+    left: 1rem;
+    right: 1rem;
+    bottom: 1rem;
+    width: auto;
+  }
+
+  .fizz-3d-tip {
+    display: none;
+  }
+}

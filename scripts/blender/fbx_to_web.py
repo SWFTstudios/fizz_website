@@ -6,9 +6,9 @@ Convert the Fizz product FBX (KeyShot/SolidWorks export, ~2.4M faces) into a web
     python scripts/blender/quantize_glb.py /tmp/fizz-bottle-raw.glb fizz-final/models/fizz-bottle.glb
 
 What it does:
-  - drops cameras and the internal canister/valve/spring parts that are hidden inside the opaque column
+  - drops cameras and the internal valve/spring parts that are hidden inside the opaque column
   - bakes transforms, decimates every part (ratio arg, default 0.05), joins parts into
-    Body / Flap / Spout / Shell / Liquid
+    Body (base) / Lid / Button / Housing / Canister / Shell / Liquid
   - assigns named materials the viewer restyles: Color_Matte, Color_Gloss, Spout, Accent, Clear, Liquid
   - moves the bottle so the base centre sits at the origin, then exports GLB (Y-up)
 """
@@ -23,19 +23,28 @@ bpy.ops.import_scene.fbx(filepath=SRC)
 for o in list(bpy.data.objects):
     if o.type in ('CAMERA','LIGHT'): bpy.data.objects.remove(o)
 
-DROP = re.compile(r'^(11088|1_5X1|6_8X1|9_5X1|BOTTOM_PINVE|CARBACTIVATIONPIN|NEWBOTTOMSEAL|O_XING|NORINGTOSEAL|CANISTERPUSHER|CARNCANISTERINTERFACESEAL|INNERCANISTERVAL|CANISTERHOLDERFILTER|CANISTERBODY|SPOUTSPRING|SPRING2|M3PLUNGERSCREW|PLUNGERNUT|MIFENG2|NEWSPRINGBASE|ORINGSPOUT|CARBPLUNGER|LIDSEAL|LIDPT2COMOLD|LEVERDOWEL|LEVERPIN|BOTTLEMAINBODY.*\.00[246]$)')
+DROP = re.compile(r'^(11088|1_5X1|6_8X1|9_5X1|BOTTOM_PINVE|CARBACTIVATIONPIN|NEWBOTTOMSEAL|O_XING|NORINGTOSEAL|CANISTERPUSHER|CARNCANISTERINTERFACESEAL|INNERCANISTERVAL|CANISTERHOLDERFILTER|SPOUTSPRING|SPRING2|M3PLUNGERSCREW|PLUNGERNUT|MIFENG2|NEWSPRINGBASE|ORINGSPOUT|CARBPLUNGER|LIDSEAL|LIDPT2COMOLD|LEVERDOWEL|LEVERPIN|BOTTLEMAINBODY.*\.00[246]$)')
+LID = re.compile(r'^(CARBLID|LIDFLAP|SPOUT|LEVERLOCK|CARBONLY_LIDHANDLE)')
+BUTTON = re.compile(r'^(LEVERBODY|LEVEROVERMOLD)')
+HOUSING = re.compile(r'^(CANISTERHOLDERMAIN|BOTTOMCANISTER)')
 def cat(o):
-    n=o.name; m=o.material_slots[0].material.name if o.material_slots and o.material_slots[0].material else ''
+    """Movable groups the viewer animates: Lid (twists off with the housing), Button (push to fizz),
+    Housing (untwists from the lid), Canister (sits inside the housing, held by the lid)."""
+    n=o.name
     if n=='ActivelyCarb': return 'Liquid'
     if n.startswith('BOTTLEMAINBODY'): return 'Shell'
-    if n.startswith('LIDFLAP'): return 'Flap'
-    if n.startswith('SPOUT'): return 'Spout'
+    if n.startswith('CANISTERBODY'): return 'Canister'
+    if BUTTON.match(n): return 'Button'
+    if HOUSING.match(n): return 'Housing'
+    if LID.match(n): return 'Lid'
     return 'Body'
 def matname(o):
     m=o.material_slots[0].material.name if o.material_slots and o.material_slots[0].material else ''
     c=cat(o)
     if c=='Liquid': return 'Liquid'
     if c=='Shell': return 'Clear'
+    if c=='Canister':
+        return {'002':'Brass','006':'Canister_Label'}.get(o.name.rsplit('.',1)[-1],'Canister')
     if 'HighPolish' in m: return 'Color_Gloss'
     if 'Silicone' in m: return 'Seal'
     if 'Stainless' in m: return 'Metal'
