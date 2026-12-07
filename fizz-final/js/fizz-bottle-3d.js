@@ -725,7 +725,7 @@ function init(root) {
     // Undistorted HDRI behind the bottle, softened like a shallow depth of field.
     // (Ground projection warped buildings and stretched the 1k pixels.)
     scene.background = tex;
-    scene.backgroundBlurriness = env.blur != null ? env.blur : 0.22;
+    scene.backgroundBlurriness = env.blur != null ? env.blur : 0.08;
     scene.backgroundIntensity = 1;
     // Shadow light from the HDRI's sun, raised a little so shadows stay readable
     const s = new THREE.Vector3().fromArray(env.sun);
