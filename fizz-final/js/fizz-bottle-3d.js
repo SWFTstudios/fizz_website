@@ -287,8 +287,9 @@ function init(root) {
     rm.width = W;
     rm.height = H;
     const r = rm.getContext('2d');
-    // label from 4% to 70% of the height (canvas y runs top-down)
-    const top = H * (1 - 0.7), bot = H * (1 - 0.04);
+    // v = 0 is the valve/neck end. The black wrap covers the body from the base (v 0.97) to the shoulder (v 0.3).
+    // canvas y runs top-down, so the base is near the top of the canvas
+    const top = H * (1 - 0.97), bot = H * (1 - 0.3);
     g.fillStyle = '#b8bcc1'; // aluminium
     g.fillRect(0, 0, W, H);
     for (let y = 0; y < H; y += 2) {
@@ -306,29 +307,28 @@ function init(root) {
     texC.anisotropy = 8;
     const texR = new THREE.CanvasTexture(rm);
     const drawPanel = (cx, logo) => {
-      const lh = (bot - top) * 0.78; // logo runs up the can, bottom to top
+      // reads from the base toward the valve, like the real can
+      const lh = (bot - top) * 0.8;
       g.save();
-      g.translate(cx, bot - (bot - top) * 0.11);
-      g.rotate(-Math.PI / 2);
+      g.translate(cx, top + (bot - top) * 0.1);
+      g.rotate(Math.PI / 2);
       if (logo) {
-        const lw = lh, lhh = (lw * logo.height) / logo.width;
-        g.drawImage(logo, 0, -lhh * 1.05, lw, lhh);
+        const lhh = (lh * logo.height) / logo.width;
+        g.drawImage(logo, 0, -lhh * 0.5 - 40, lh, lhh);
       }
       g.fillStyle = '#e9e9e9';
-      g.font = '500 46px system-ui, -apple-system, Segoe UI, sans-serif';
-      g.fillText('C A N I S T E R', 0, 70);
-      g.font = '600 60px system-ui, -apple-system, Segoe UI, sans-serif';
-      g.fillText('CO₂', lh * 0.62, 70);
+      g.font = '500 44px system-ui, -apple-system, Segoe UI, sans-serif';
+      g.fillText('C A N I S T E R', 0, 95);
+      g.font = '600 56px system-ui, -apple-system, Segoe UI, sans-serif';
+      g.fillText('CO₂', lh * 0.66, 100);
+      g.font = '500 24px system-ui, -apple-system, Segoe UI, sans-serif';
+      g.fillText('CAPACITY  1.3 oz / 37g', 0, -lh * 0.33);
       g.restore();
-      g.fillStyle = '#d8d8d8';
-      g.font = '500 26px system-ui, -apple-system, Segoe UI, sans-serif';
-      g.textAlign = 'center';
-      g.fillText('CAPACITY 1.3 oz / 37g', cx + 40, bot - 18);
-      g.textAlign = 'start';
     };
     const logo = new Image();
     logo.onload = () => {
-      drawPanel(W * 0.47, logo);
+      drawPanel(W * 0.25, logo);
+      drawPanel(W * 0.75, logo);
       texC.needsUpdate = true;
     };
     logo.src = 'images/6a95cc626fc041500f5d0fd4_Fizz_Logo-p-500.webp';
@@ -743,7 +743,7 @@ function init(root) {
     if (!open && state.housing > 0) await setHousing(false);
     showCaption(open ? 'lidOff' : 'lidOn');
     if (open) {
-      lidFrame.min = 1.0;
+      lidFrame.min = 1.15;
       frameActive = true;
     }
     await tween(state, 'lid', open ? 1 : 0, 1700);
@@ -1105,7 +1105,7 @@ function init(root) {
       parts.Canister.position.copy(canisterBase).add(offsets.Canister);
     }
     // Keep the raised parts framed
-    const wantY = BASE_TARGET_Y + lt * 0.1 + ht * 0.01;
+    const wantY = BASE_TARGET_Y + lt * 0.12 + ht * 0.01;
     if (frameActive && !focus && !camAnim) {
       // Dolly out so the lifted lid stays in frame
       tmpV.subVectors(camera.position, controls.target);
