@@ -246,6 +246,9 @@ function init(root) {
   let canisterAxis = new THREE.Vector3(-0.013, 0, 0);
   const state = { lid: 0, housing: 0, button: 0 };
   let busy = false;
+  let buttonBaseY = 0;
+  const lidFrame = { min: 0 }; // camera distance to hold while the lid lifts
+  let frameActive = false;
 
   /* ---------- load ---------- */
   setStatus('Loading 3D bottle…');
@@ -290,6 +293,7 @@ function init(root) {
       // Re-parent, keeping world transforms: Lid + Button + Canister in lidRig, Housing in housingRig
       ['Lid', 'Button', 'Canister'].forEach((n) => parts[n] && lidRig.attach(parts[n]));
       parts.Housing && housingRig.attach(parts.Housing);
+      buttonBaseY = parts.Button ? parts.Button.position.y : 0;
 
       // Hotspot anchors (local to the part they follow)
       const bb = new THREE.Box3().setFromObject(parts.Button);
@@ -521,7 +525,13 @@ function init(root) {
   async function setLid(open) {
     if (!open && state.housing > 0) await setHousing(false);
     showCaption(open ? 'lidOff' : 'lidOn');
+    if (open) {
+      lidFrame.min = 1.0;
+      frameActive = true;
+    }
     await tween(state, 'lid', open ? 1 : 0, 1700);
+    await wait(400);
+    frameActive = false;
     syncButtons();
   }
   async function setHousing(open) {
@@ -723,9 +733,16 @@ function init(root) {
     const hSlide = seg(ht, 0.35, 1);
     housingRig.rotation.y = hUnscrew * Math.PI * 2;
     housingRig.position.set(canisterAxis.x + hSlide * 0.13, -hUnscrew * 0.008 - hSlide * 0.05, canisterAxis.z);
-    if (parts.Button) parts.Button.position.y = -state.button * 0.0025;
+    if (parts.Button) parts.Button.position.y = buttonBaseY - state.button * 0.0025;
     // Keep the raised parts framed
-    const wantY = BASE_TARGET_Y + lt * 0.09 + ht * 0.01;
+    const wantY = BASE_TARGET_Y + lt * 0.1 + ht * 0.01;
+    if (frameActive) {
+      // Dolly out so the lifted lid stays in frame
+      tmpV.subVectors(camera.position, controls.target);
+      const want = Math.max(lidFrame.min, tmpV.length());
+      tmpV.setLength(tmpV.length() + (want - tmpV.length()) * Math.min(1, dt * 4));
+      camera.position.copy(controls.target).add(tmpV);
+    }
     controls.target.y += (wantY - controls.target.y) * Math.min(1, dt * 3);
 
     // Sip
