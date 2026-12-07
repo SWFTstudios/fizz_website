@@ -253,6 +253,101 @@ function init(root) {
   let liqCenter = new THREE.Vector2();
   let liqProfile = null; // inner wall radius per 2 mm of height
 
+  /* ---------- CO2 canister: brushed aluminium with the black FIZZ wrap, like the lifestyle photos ---------- */
+  function dressCanister(node) {
+    if (!node) return;
+    const meshes = [];
+    node.traverse((o) => o.isMesh && o.material && (o.material === mats.canister || o.material === mats.label) && meshes.push(o));
+    if (!meshes.length) return;
+    // shared cylindrical mapping over the whole canister height
+    const box = new THREE.Box3();
+    meshes.forEach((m) => {
+      m.geometry.computeBoundingBox();
+      box.union(m.geometry.boundingBox);
+    });
+    const c = box.getCenter(new THREE.Vector3());
+    const h = box.max.y - box.min.y || 1;
+    const v3 = new THREE.Vector3();
+    meshes.forEach((m) => {
+      const pos = m.geometry.attributes.position;
+      const uv = new Float32Array(pos.count * 2);
+      for (let i = 0; i < pos.count; i++) {
+        v3.fromBufferAttribute(pos, i);
+        uv[i * 2] = 0.5 - Math.atan2(v3.z - c.z, v3.x - c.x) / (Math.PI * 2);
+        uv[i * 2 + 1] = (v3.y - box.min.y) / h;
+      }
+      m.geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    });
+    const W = 2048, H = 1024;
+    const col = document.createElement('canvas');
+    col.width = W;
+    col.height = H;
+    const g = col.getContext('2d');
+    const rm = document.createElement('canvas'); // roughness (G) and metalness (B)
+    rm.width = W;
+    rm.height = H;
+    const r = rm.getContext('2d');
+    // label from 4% to 70% of the height (canvas y runs top-down)
+    const top = H * (1 - 0.7), bot = H * (1 - 0.04);
+    g.fillStyle = '#b8bcc1'; // aluminium
+    g.fillRect(0, 0, W, H);
+    for (let y = 0; y < H; y += 2) {
+      g.fillStyle = 'rgba(255,255,255,' + (Math.random() * 0.05).toFixed(3) + ')';
+      g.fillRect(0, y, W, 1);
+    }
+    g.fillStyle = '#161718';
+    g.fillRect(0, top, W, bot - top);
+    r.fillStyle = 'rgb(0,90,255)';
+    r.fillRect(0, 0, W, H);
+    r.fillStyle = 'rgb(0,120,40)';
+    r.fillRect(0, top, W, bot - top);
+    const texC = new THREE.CanvasTexture(col);
+    texC.colorSpace = THREE.SRGBColorSpace;
+    texC.anisotropy = 8;
+    const texR = new THREE.CanvasTexture(rm);
+    const drawPanel = (cx, logo) => {
+      const lh = (bot - top) * 0.78; // logo runs up the can, bottom to top
+      g.save();
+      g.translate(cx, bot - (bot - top) * 0.11);
+      g.rotate(-Math.PI / 2);
+      if (logo) {
+        const lw = lh, lhh = (lw * logo.height) / logo.width;
+        g.drawImage(logo, 0, -lhh * 1.05, lw, lhh);
+      }
+      g.fillStyle = '#e9e9e9';
+      g.font = '500 46px system-ui, -apple-system, Segoe UI, sans-serif';
+      g.fillText('C A N I S T E R', 0, 70);
+      g.font = '600 60px system-ui, -apple-system, Segoe UI, sans-serif';
+      g.fillText('CO₂', lh * 0.62, 70);
+      g.restore();
+      g.fillStyle = '#d8d8d8';
+      g.font = '500 26px system-ui, -apple-system, Segoe UI, sans-serif';
+      g.textAlign = 'center';
+      g.fillText('CAPACITY 1.3 oz / 37g', cx + 40, bot - 18);
+      g.textAlign = 'start';
+    };
+    const logo = new Image();
+    logo.onload = () => {
+      drawPanel(W * 0.47, logo);
+      texC.needsUpdate = true;
+    };
+    logo.src = 'images/6a95cc626fc041500f5d0fd4_Fizz_Logo-p-500.webp';
+    const mat = new THREE.MeshPhysicalMaterial({
+      color: '#ffffff',
+      map: texC,
+      roughnessMap: texR,
+      metalnessMap: texR,
+      roughness: 1,
+      metalness: 1,
+      clearcoat: 0.25,
+      clearcoatRoughness: 0.3,
+    });
+    meshes.forEach((m) => {
+      m.material = mat;
+      m.castShadow = true;
+    });
+  }
+
   /* ---------- liquid ---------- */
   let liqMin = 0.005;
   let liqMax = 0.2;
@@ -373,6 +468,7 @@ function init(root) {
       });
       bottle.add(model);
       ['Body', 'Shell', 'Liquid', 'Lid', 'Button', 'Housing', 'Canister'].forEach((n) => (parts[n] = model.getObjectByName(n)));
+      dressCanister(parts.Canister);
 
       // Canister axis: the housing and canister turn about it
       const cb = new THREE.Box3().setFromObject(parts.Canister);
