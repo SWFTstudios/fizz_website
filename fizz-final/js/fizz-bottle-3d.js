@@ -181,17 +181,54 @@ function init(root) {
     }),
   };
   const levelPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0.2);
-  const liquidMat = new THREE.MeshPhysicalMaterial({
-    color: '#e6f6ff',
-    roughness: 0.0,
+  // Water: real refraction (transmission, IOR 1.333) with a faint blue-green body colour, like the photos
+  const waterProps = {
+    color: '#ffffff',
+    roughness: 0.02,
     metalness: 0,
-    transparent: true,
-    opacity: 0.24,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-    clippingPlanes: [levelPlane],
-    envMapIntensity: 1.6,
-  });
+    transmission: 1,
+    ior: 1.333,
+    thickness: 0.05,
+    attenuationColor: '#d4eef0',
+    attenuationDistance: 0.32,
+    specularIntensity: 1,
+    envMapIntensity: 1.3,
+  };
+  const liquidMat = new THREE.MeshPhysicalMaterial({ ...waterProps, side: THREE.DoubleSide, clippingPlanes: [levelPlane] });
+
+  // Water surface: a rippling disc with a bright meniscus ring where it meets the wall
+  const surfGeo = new THREE.CircleGeometry(1, 72, 0, Math.PI * 2);
+  {
+    // add rings of vertices so the surface can ripple
+    const rings = 10, segs = 72, verts = [], idx = [];
+    verts.push(0, 0, 0);
+    for (let r = 1; r <= rings; r++) for (let k = 0; k < segs; k++) {
+      const a = (k / segs) * Math.PI * 2;
+      verts.push(Math.cos(a) * (r / rings), 0, Math.sin(a) * (r / rings));
+    }
+    for (let k = 0; k < segs; k++) idx.push(0, 1 + ((k + 1) % segs), 1 + k);
+    for (let r = 1; r < rings; r++) for (let k = 0; k < segs; k++) {
+      const a = 1 + (r - 1) * segs + k, b = 1 + (r - 1) * segs + ((k + 1) % segs);
+      const c = a + segs, d = b + segs;
+      idx.push(a, b, d, a, d, c);
+    }
+    surfGeo.setIndex(idx);
+    surfGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    surfGeo.deleteAttribute('uv');
+    surfGeo.computeVertexNormals();
+  }
+  const surfBase = surfGeo.attributes.position.array.slice();
+  const surface = new THREE.Mesh(surfGeo, new THREE.MeshPhysicalMaterial({ ...waterProps, thickness: 0.012, side: THREE.DoubleSide }));
+  surface.visible = false;
+  const meniscus = new THREE.Mesh(
+    new THREE.RingGeometry(0.955, 1.0, 72, 1).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending })
+  );
+  meniscus.position.y = 0.0006;
+  meniscus.renderOrder = 3;
+  surface.add(meniscus);
+  let liqCenter = new THREE.Vector2();
+  let liqProfile = null; // inner wall radius per 2 mm of height
 
   /* ---------- liquid ---------- */
   let liqMin = 0.005;
@@ -200,15 +237,18 @@ function init(root) {
   let fillTarget = fill;
 
   /* ---------- bubbles ---------- */
-  const bubbleMat = new THREE.MeshPhysicalMaterial({
+  // Bubbles in water reflect like tiny mirrors (total internal reflection): silvery rims, bright highlight
+  const bubbleMat = new THREE.MeshStandardMaterial({
     color: '#ffffff',
-    roughness: 0,
+    roughness: 0.08,
+    metalness: 1,
     transparent: true,
-    opacity: 0.6,
+    opacity: 0.85,
     depthWrite: false,
     clippingPlanes: [levelPlane],
-    emissive: '#e8f6ff',
-    emissiveIntensity: 0.18,
+    envMapIntensity: 1.6,
+    emissive: '#dff3ff',
+    emissiveIntensity: 0.12,
   });
   const MAX_BUBBLES = reduceMotion ? 90 : 240;
   const bubbles = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), bubbleMat, MAX_BUBBLES);
@@ -325,6 +365,27 @@ function init(root) {
     const bb = geo.boundingBox.clone().applyMatrix4(mesh.matrixWorld);
     liqMin = bb.min.y;
     liqMax = bb.max.y + 0.03; // the modelled water stops below the shoulder; allow filling to it
+
+    // Inner wall radius by height, for the surface disc
+    {
+      const pa = geo.attributes.position, v = new THREE.Vector3();
+      liqCenter.set((bb.min.x + bb.max.x) / 2, (bb.min.z + bb.max.z) / 2);
+      const bins = Math.ceil((liqMax - liqMin) / 0.002) + 2;
+      liqProfile = new Float32Array(bins);
+      for (let i = 0; i < pa.count; i++) {
+        v.fromBufferAttribute(pa, i).applyMatrix4(mesh.matrixWorld);
+        const bi = Math.max(0, Math.min(bins - 1, Math.round((v.y - liqMin) / 0.002)));
+        const r = Math.hypot(v.x - liqCenter.x, v.z - liqCenter.y);
+        if (r > liqProfile[bi]) liqProfile[bi] = r;
+      }
+      // fill gaps (bins with no vertices) and carry the top radius up to the shoulder
+      let last = 0;
+      for (let i = 0; i < bins; i++) {
+        if (liqProfile[i] < 0.005) liqProfile[i] = last;
+        else last = liqProfile[i];
+      }
+      bottle.add(surface);
+    }
 
     // Random points inside the water, for rising bubbles
     const ray = new THREE.Raycaster();
@@ -774,6 +835,27 @@ function init(root) {
     tmpV.set(0, ySurf, 0).applyMatrix4(bottle.matrixWorld);
     levelPlane.constant = tmpV.y;
     levelPlane.normal.set(Math.sin(t * 7) * 0.03 * tilt, -1, 0).normalize();
+
+    // Surface disc: only while upright (during a sip the clip plane alone reads fine)
+    if (liqProfile) {
+      const show = tilt < 0.01 && fill > 0.02;
+      surface.visible = show;
+      if (show) {
+        const bi = Math.max(0, Math.min(liqProfile.length - 1, Math.round((ySurf - liqMin) / 0.002)));
+        const r = liqProfile[bi] * 0.992;
+        surface.position.set(liqCenter.x, ySurf, liqCenter.y);
+        surface.scale.set(r, 1, r);
+        const amp = 0.0005 + fizz * 0.0014; // metres
+        const arr = surfGeo.attributes.position.array;
+        for (let i = 0; i < arr.length; i += 3) {
+          const x = surfBase[i], z = surfBase[i + 2];
+          const d = Math.hypot(x, z);
+          arr[i + 1] = amp * (Math.sin(d * 22 - t * 5) * 0.6 + Math.sin(x * 15 + t * 3.1) * 0.25 + Math.sin(z * 17 - t * 2.3) * 0.25) * (1 - d * d * 0.6);
+        }
+        surfGeo.attributes.position.needsUpdate = true;
+        surfGeo.computeVertexNormals();
+      }
+    }
 
     // Rising bubbles: a slow trickle, and a real carbonation burst after a push
     fizz += (fizzTarget - fizz) * Math.min(1, dt * 2.5);
