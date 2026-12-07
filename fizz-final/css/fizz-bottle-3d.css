@@ -441,3 +441,51 @@ a.fizz-3d-buy {
     display: none;
   }
 }
+
+/* Focus mode: examining one separated part */
+.fizz-3d-focus {
+  position: absolute;
+  left: 50%;
+  bottom: 1.1rem;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  max-width: calc(100% - 2rem);
+  padding: 0.45rem 0.5rem 0.45rem 1rem;
+  border-radius: 999px;
+  background: rgba(7, 14, 18, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #fff;
+  font-size: 0.8125rem;
+  z-index: 2;
+}
+
+.fizz-3d-focus[hidden] {
+  display: none;
+}
+
+.fizz-3d-focus-back {
+  flex: none;
+  padding: 0.4rem 0.8rem;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #0d1a20;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.fizz-3d.is-focus .fizz-3d-hint,
+.fizz-3d.is-focus .fizz-3d-card {
+  opacity: 0;
+  visibility: hidden;
+}
+
+@media (max-width: 767px) {
+  .fizz-3d-focus-label {
+    display: none;
+  }
+}

@@ -39,7 +39,7 @@ const ENVIRONMENTS = {
 };
 
 const CAPTIONS = {
-  lidOff: 'Twist the lid off. The CO₂ housing comes out with it.',
+  lidOff: 'Twist the lid off. The CO₂ housing comes out with it. Click any part to examine it.',
   housingOff: 'Untwist the housing from the lid to reach the CO₂ canister.',
   housingOn: 'Twist the housing back on.',
   lidOn: 'Twist the lid back onto the bottle.',
@@ -286,7 +286,7 @@ function init(root) {
   let fizzTarget = 0.06;
 
   // CO2 jet: when the button is pressed, gas blasts out of the bottom of the housing and churns the water
-  const JET_MAX = reduceMotion ? 220 : 900;
+  const JET_MAX = reduceMotion ? 260 : 1400;
   const jet = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), bubbleMat, JET_MAX);
   jet.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   jet.renderOrder = 2;
@@ -301,7 +301,8 @@ function init(root) {
 
   // Slosh: the surface is a damped spring (slopes sx, sz) kicked by the jet, the lid and the bottle turning
   const slosh = { sx: 0, sz: 0, vx: 0, vz: 0, boil: 0, ring: 0 };
-  let lastAz = null, lastAzVel = 0, lastLid = 0;
+  let lastAz = null, lastAzVel = 0, lastPol = null, lastPolVel = 0, lastLid = 0;
+  const sloshEq = { x: 0, z: 0 };
   function kick(ax, az) {
     slosh.vx += ax;
     slosh.vz += az;
@@ -637,6 +638,7 @@ function init(root) {
 
   /* ---------- mechanism ---------- */
   async function setLid(open) {
+    if (!open && focus) await unfocus();
     if (!open && state.housing > 0) await setHousing(false);
     showCaption(open ? 'lidOff' : 'lidOn');
     if (open) {
@@ -649,6 +651,7 @@ function init(root) {
     syncButtons();
   }
   async function setHousing(open) {
+    if (!open && (focus === 'Housing' || focus === 'Canister')) await unfocus();
     if (open && state.lid < 1) await setLid(true);
     showCaption(open ? 'housingOff' : 'housingOn');
     await tween(state, 'housing', open ? 1 : 0, 1500);
@@ -669,7 +672,7 @@ function init(root) {
   function fizzBurst() {
     if (fill < 0.05) fillTarget = 0.85;
     fizzTarget = 1;
-    jetRate = reduceMotion ? 250 : 1400;
+    jetRate = reduceMotion ? 300 : 2200;
     slosh.boil = 1;
     slosh.ring = 1;
     const a = Math.random() * Math.PI * 2;
@@ -739,18 +742,65 @@ function init(root) {
   const raycaster = new THREE.Raycaster();
   const ndc = new THREE.Vector2();
   let downAt = null;
-  renderer.domElement.addEventListener('pointerdown', (e) => (downAt = { x: e.clientX, y: e.clientY }));
+  const focusKey = (hit) => (hit === 'Button' ? 'Lid' : hit);
+  renderer.domElement.addEventListener(
+    'pointerdown',
+    (e) => {
+      downAt = { x: e.clientX, y: e.clientY };
+      if (!focus || focus === 'Body') return;
+      const hit = pick(e);
+      if (focusKey(hit) !== focus) return;
+      // start dragging the focused part; stop the orbit for this gesture
+      const box = partBox(focus);
+      camera.getWorldDirection(tmpV);
+      dragPlane.setFromNormalAndCoplanarPoint(tmpV.clone().negate(), box.getCenter(new THREE.Vector3()));
+      rayAt(e);
+      if (!raycaster.ray.intersectPlane(dragPlane, dragLast)) return;
+      dragging = { id: e.pointerId };
+      controls.enabled = false;
+      renderer.domElement.setPointerCapture(e.pointerId);
+      renderer.domElement.style.cursor = 'grabbing';
+    },
+    true
+  );
   renderer.domElement.addEventListener('pointerup', (e) => {
+    if (dragging) {
+      dragging = null;
+      controls.enabled = true;
+      renderer.domElement.style.cursor = '';
+      return;
+    }
     if (!downAt || Math.hypot(e.clientX - downAt.x, e.clientY - downAt.y) > 5) return;
     const hit = pick(e);
+    if (!hit) return;
+    // Once the pieces are apart, clicking one focuses it so you can orbit and drag it
+    if (state.lid > 0.5 && !busy) {
+      const k = focusKey(hit);
+      if (k !== focus) focusOn(k);
+      return;
+    }
     if (hit === 'Button') actions.fizz();
     else if (hit === 'Lid') actions.lid();
     else if (hit === 'Housing' || hit === 'Canister') actions.housing();
   });
   renderer.domElement.addEventListener('pointermove', (e) => {
+    if (dragging) {
+      rayAt(e);
+      if (!raycaster.ray.intersectPlane(dragPlane, dragHit)) return;
+      const par = movableParent(focus);
+      if (par) {
+        par.updateWorldMatrix(true, false);
+        const a = par.worldToLocal(dragLast.clone());
+        const b = par.worldToLocal(dragHit.clone());
+        offsets[focus].add(b.sub(a)).clampLength(0, 0.3);
+      }
+      dragLast.copy(dragHit);
+      return;
+    }
     if (e.buttons) return;
     const hit = pick(e);
-    renderer.domElement.style.cursor = hit && hit !== 'Body' && hit !== 'Shell' ? 'pointer' : '';
+    const k = focusKey(hit);
+    renderer.domElement.style.cursor = !hit || hit === 'Shell' ? '' : focus && k === focus && focus !== 'Body' ? 'grab' : hit === 'Body' && state.lid < 0.5 ? '' : 'pointer';
   });
   function pick(e) {
     if (!parts.Lid) return null;
@@ -763,6 +813,75 @@ function init(root) {
     let o = hits[0].object;
     while (o && !['Button', 'Lid', 'Housing', 'Canister', 'Body'].includes(o.name)) o = o.parent;
     return o ? o.name : null;
+  }
+
+  /* ---------- focus: examine a separated part ---------- */
+  const focusUi = root.querySelector('[data-fizz-3d-focus]');
+  const focusName = root.querySelector('[data-fizz-3d-focus-name]');
+  const PART_LABEL = { Lid: 'Lid and push button', Housing: 'CO₂ housing', Canister: 'CO₂ canister', Body: 'Bottle' };
+  let focus = null; // 'Lid' | 'Housing' | 'Canister' | 'Body'
+  let camAnim = null;
+  let savedView = null;
+  const offsets = { Lid: new THREE.Vector3(), Housing: new THREE.Vector3(), Canister: new THREE.Vector3() };
+  let canisterBase = null;
+  const focusObjects = (n) =>
+    n === 'Lid' ? [parts.Lid, parts.Button] : n === 'Body' ? [parts.Body, parts.Shell] : [parts[n]];
+  function partBox(n) {
+    const box = new THREE.Box3();
+    focusObjects(n).forEach((o) => o && box.expandByObject(o));
+    return box;
+  }
+  function animateCamera(toPos, toTarget, ms) {
+    camAnim = { fp: camera.position.clone(), ft: controls.target.clone(), tp: toPos, tt: toTarget, t: 0, ms };
+  }
+  function focusOn(n) {
+    if (!parts[n === 'Body' ? 'Body' : n === 'Lid' ? 'Lid' : n]) return;
+    setSpin(false);
+    if (!focus) savedView = { p: camera.position.clone(), t: controls.target.clone() };
+    focus = n;
+    const box = partBox(n);
+    const c = box.getCenter(new THREE.Vector3());
+    const rad = box.getSize(new THREE.Vector3()).length() / 2;
+    const dist = Math.max(0.1, (rad / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.15);
+    const dir = tmpV.subVectors(camera.position, controls.target).normalize().clone();
+    controls.minDistance = 0.06;
+    animateCamera(c.clone().addScaledVector(dir, dist), c, 750);
+    root.classList.add('is-focus');
+    if (focusName) focusName.textContent = PART_LABEL[n] || n;
+    if (focusUi) focusUi.hidden = false;
+  }
+  async function unfocus() {
+    if (!focus) return;
+    focus = null;
+    root.classList.remove('is-focus');
+    if (focusUi) focusUi.hidden = true;
+    controls.minDistance = 0.28;
+    Object.values(offsets).forEach((o) => {
+      tween(o, 'x', 0, 600);
+      tween(o, 'y', 0, 600);
+      tween(o, 'z', 0, 600);
+    });
+    if (savedView) animateCamera(savedView.p, savedView.t, 750);
+    savedView = null;
+    await wait(650);
+  }
+  root.querySelectorAll('[data-fizz-3d-unfocus]').forEach((b) => b.addEventListener('click', unfocus));
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && focus) unfocus();
+  });
+
+  // Drag the focused part around (in the view plane)
+  const dragPlane = new THREE.Plane();
+  const dragHit = new THREE.Vector3();
+  const dragLast = new THREE.Vector3();
+  let dragging = null;
+  function rayAt(e) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+  }
+  function movableParent(n) {
+    return n === 'Lid' ? lidRig.parent : n === 'Housing' ? housingRig.parent : n === 'Canister' ? parts.Canister.parent : null;
   }
 
   let captionTimer = 0;
@@ -793,6 +912,10 @@ function init(root) {
   setSpin(controls.autoRotate);
 
   function resetView() {
+    if (focus) {
+      unfocus();
+      return;
+    }
     camera.position.copy(HOME);
     controls.target.set(0, BASE_TARGET_Y, 0);
     controls.update();
@@ -853,16 +976,29 @@ function init(root) {
     housingRig.rotation.y = hUnscrew * Math.PI * 2;
     housingRig.position.set(canisterAxis.x + hSlide * 0.13, -hUnscrew * 0.008 - hSlide * 0.05, canisterAxis.z);
     if (parts.Button) parts.Button.position.y = buttonBaseY - state.button * 0.0025;
+    // Parts dragged apart in focus mode
+    lidRig.position.add(offsets.Lid);
+    housingRig.position.add(offsets.Housing);
+    if (parts.Canister) {
+      if (!canisterBase) canisterBase = parts.Canister.position.clone();
+      parts.Canister.position.copy(canisterBase).add(offsets.Canister);
+    }
     // Keep the raised parts framed
     const wantY = BASE_TARGET_Y + lt * 0.1 + ht * 0.01;
-    if (frameActive) {
+    if (frameActive && !focus && !camAnim) {
       // Dolly out so the lifted lid stays in frame
       tmpV.subVectors(camera.position, controls.target);
       const want = Math.max(lidFrame.min, tmpV.length());
       tmpV.setLength(tmpV.length() + (want - tmpV.length()) * Math.min(1, dt * 4));
       camera.position.copy(controls.target).add(tmpV);
     }
-    controls.target.y += (wantY - controls.target.y) * Math.min(1, dt * 3);
+    if (camAnim) {
+      camAnim.t = Math.min(1, camAnim.t + (dt * 1000) / camAnim.ms);
+      const k = ease(camAnim.t);
+      camera.position.lerpVectors(camAnim.fp, camAnim.tp, k);
+      controls.target.lerpVectors(camAnim.ft, camAnim.tt, k);
+      if (camAnim.t >= 1) camAnim = null;
+    } else if (!focus) controls.target.y += (wantY - controls.target.y) * Math.min(1, dt * 3);
 
     // Sip
     let tilt = 0;
@@ -889,35 +1025,47 @@ function init(root) {
 
     // ---- Slosh physics: damped spring on the surface slopes ----
     {
-      // Turning the bottle (orbiting) acts like rotating it in the hand
+      // Turning the bottle (orbiting) acts like rotating it in the hand: the water lags behind and sloshes
       const az = controls.getAzimuthalAngle();
-      if (lastAz !== null) {
+      const pol = controls.getPolarAngle();
+      sloshEq.x = 0;
+      sloshEq.z = 0;
+      if (lastAz !== null && dt > 0) {
         let dA = az - lastAz;
         if (dA > Math.PI) dA -= Math.PI * 2;
         if (dA < -Math.PI) dA += Math.PI * 2;
-        const vel = dt > 0 ? dA / dt : 0;
-        const acc = dt > 0 ? (vel - lastAzVel) / dt : 0;
+        const vel = dA / dt;
+        const acc = THREE.MathUtils.clamp((vel - lastAzVel) / dt, -60, 60);
         lastAzVel = vel;
-        // push along the camera's right vector
-        const cx = Math.cos(az), cz = -Math.sin(az);
-        const f = THREE.MathUtils.clamp(acc, -40, 40) * 0.0035;
-        slosh.vx += cx * f;
-        slosh.vz += cz * f;
+        const pv = (pol - lastPol) / dt;
+        const pacc = THREE.MathUtils.clamp((pv - lastPolVel) / dt, -60, 60);
+        lastPolVel = pv;
+        // right and forward (horizontal) vectors of the view
+        const rx = Math.cos(az), rz = -Math.sin(az);
+        const fx = -Math.sin(az), fz = -Math.cos(az);
+        slosh.vx += (rx * acc * 0.011 + fx * pacc * 0.008);
+        slosh.vz += (rz * acc * 0.011 + fz * pacc * 0.008);
+        // while it keeps turning the surface leans against the motion
+        const lean = THREE.MathUtils.clamp(vel, -4, 4) * 0.035;
+        sloshEq.x = rx * lean;
+        sloshEq.z = rz * lean;
+        slosh.ring = Math.max(slosh.ring, Math.min(0.8, Math.abs(vel) * 0.12 + Math.abs(pv) * 0.15));
       }
       lastAz = az;
+      lastPol = pol;
       // Lid twisting and lifting jolts the water
       const dl = state.lid - lastLid;
       lastLid = state.lid;
       if (Math.abs(dl) > 0) kick(dl * 1.6, dl * 0.9);
       const k = 170, c = 2.4; // ~2 Hz slosh, settles in about 2 s
-      slosh.vx += (-k * slosh.sx - c * slosh.vx) * dt;
-      slosh.vz += (-k * slosh.sz - c * slosh.vz) * dt;
+      slosh.vx += (-k * (slosh.sx - sloshEq.x) - c * slosh.vx) * dt;
+      slosh.vz += (-k * (slosh.sz - sloshEq.z) - c * slosh.vz) * dt;
       slosh.sx = THREE.MathUtils.clamp(slosh.sx + slosh.vx * dt, -0.3, 0.3);
       slosh.sz = THREE.MathUtils.clamp(slosh.sz + slosh.vz * dt, -0.3, 0.3);
       // While gas is pouring in the surface keeps getting shoved around
       if (jetRate > 50) kick((Math.random() - 0.5) * 6 * dt * (jetRate / 1400), (Math.random() - 0.5) * 6 * dt * (jetRate / 1400));
       slosh.boil = Math.max(fizz > 0.3 ? fizz * 0.8 : 0, slosh.boil - dt * 0.35);
-      slosh.ring = Math.max(0, slosh.ring - dt * 0.5);
+      slosh.ring = Math.max(0, slosh.ring - dt * 0.6);
     }
 
     // Water surface: plane through the fill point, tilted by the slosh
@@ -944,7 +1092,7 @@ function init(root) {
         surface.scale.set(r, 1, r);
         const speed = Math.hypot(slosh.vx, slosh.vz);
         const amp = 0.0004 + Math.min(0.0015, speed * 0.002) + slosh.ring * 0.0012; // metres
-        const boil = slosh.boil * 0.0022;
+        const boil = slosh.boil * 0.0035;
         const jx = (jetX0 - liqCenter.x) / r, jz = (jetZ0 - liqCenter.y) / r;
         const arr = surfGeo.attributes.position.array;
         for (let i = 0; i < arr.length; i += 3) {
@@ -991,17 +1139,17 @@ function init(root) {
         while (jetAcc >= 1 && J.length < JET_MAX) {
           jetAcc -= 1;
           const a = Math.random() * Math.PI * 2;
-          const sp = 0.06 + Math.random() * 0.22;
+          const sp = 0.15 + Math.random() * 0.4;
           J.push({
-            x: jetX0 + Math.cos(a) * 0.006, y: Math.min(jetY, ySurf - 0.01), z: jetZ0 + Math.sin(a) * 0.006,
-            vx: Math.cos(a) * sp, vy: -0.05 + Math.random() * 0.25, vz: Math.sin(a) * sp,
+            x: jetX0 + Math.cos(a) * 0.012, y: Math.min(jetY, ySurf - 0.01) - Math.random() * 0.006, z: jetZ0 + Math.sin(a) * 0.012,
+            vx: Math.cos(a) * sp, vy: -0.25 + Math.random() * 0.35, vz: Math.sin(a) * sp,
             r: 0.0005 + Math.pow(Math.random(), 2) * 0.0022, foam: 0, ph: Math.random() * 6.28,
           });
         }
         if (jetAcc > 1) jetAcc = 0;
       }
       // the valve closes after ~0.9 s, then the gas tapers off
-      jetRate = Math.max(0, jetRate - dt * (jetRate > 900 ? 700 : 520));
+      jetRate = Math.max(0, jetRate - dt * (jetRate > 1200 ? 1000 : 600));
       let n = 0;
       for (let i = 0; i < J.length; i++) {
         const b = J[i];
@@ -1015,13 +1163,16 @@ function init(root) {
         } else {
           b.ph += dt * 9;
           // buoyancy, drag and swirl
-          b.vy += (0.9 + b.r * 200) * dt;
-          const drag = Math.min(1, dt * 4.5);
+          b.vy += (0.7 + b.r * 160) * dt;
+          const drag = Math.min(1, dt * 3.2);
           b.vx -= b.vx * drag;
           b.vy -= b.vy * drag * 0.6;
           b.vz -= b.vz * drag;
-          b.vx += Math.sin(b.ph + b.y * 140) * 0.35 * dt * (0.4 + fizz);
-          b.vz += Math.cos(b.ph * 1.3 + b.x * 160) * 0.35 * dt * (0.4 + fizz);
+          // churning: big eddies plus jitter, strongest while gas is pouring in
+          const churn = 0.4 + fizz + jetRate / 1500;
+          b.vx += (Math.sin(b.ph + b.y * 140) * 0.9 + (Math.random() - 0.5) * 1.6) * dt * churn;
+          b.vz += (Math.cos(b.ph * 1.3 + b.x * 160) * 0.9 + (Math.random() - 0.5) * 1.6) * dt * churn;
+          b.vy += (Math.random() - 0.5) * 0.8 * dt * churn;
           b.x += b.vx * dt;
           b.y += b.vy * dt;
           b.z += b.vz * dt;
@@ -1099,7 +1250,7 @@ function init(root) {
         facing = -hn.dot(tmpV.subVectors(hp, camera.position).normalize());
       }
       hp.project(camera);
-      const hide = facing < -0.1 || hp.z > 1 || sip;
+      const hide = facing < -0.1 || hp.z > 1 || sip || focus;
       el.style.transform = 'translate(' + ((hp.x * 0.5 + 0.5) * w).toFixed(1) + 'px,' + ((-hp.y * 0.5 + 0.5) * h).toFixed(1) + 'px)';
       el.classList.toggle('is-hidden', !!hide);
     });
