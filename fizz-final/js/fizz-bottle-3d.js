@@ -1181,20 +1181,6 @@ function init(root) {
             b.y = liqMin + 0.004;
             b.vy = Math.abs(b.vy) * 0.3;
           }
-          // keep inside the wall
-          const bi = Math.max(0, Math.min(liqProfile.length - 1, Math.round((b.y - liqMin) / 0.002)));
-          const rmax = liqProfile[bi] - b.r - 0.0015;
-          const dx = b.x - liqCenter.x, dz = b.z - liqCenter.y;
-          const d = Math.hypot(dx, dz);
-          if (d > rmax && d > 0) {
-            b.x = liqCenter.x + (dx / d) * rmax;
-            b.z = liqCenter.y + (dz / d) * rmax;
-            const vr = (b.vx * dx + b.vz * dz) / d;
-            if (vr > 0) {
-              b.vx -= (dx / d) * vr * 1.5;
-              b.vz -= (dz / d) * vr * 1.5;
-            }
-          }
           // stay out of the housing column while the lid is on
           if (lidOn && b.y > jetY) {
             const cx = b.x - jetX0, cz = b.z - jetZ0;
@@ -1211,6 +1197,20 @@ function init(root) {
             b.vz += (Math.random() - 0.5) * 0.03;
             slosh.vx += (Math.random() - 0.5) * 0.02;
             slosh.vz += (Math.random() - 0.5) * 0.02;
+          }
+        }
+        // keep inside the wall (rising bubbles and surface foam)
+        const bi = Math.max(0, Math.min(liqProfile.length - 1, Math.round((b.y - liqMin) / 0.002)));
+        const rmax = liqProfile[bi] - b.r - 0.0015;
+        const dx = b.x - liqCenter.x, dz = b.z - liqCenter.y;
+        const d = Math.hypot(dx, dz);
+        if (d > rmax && d > 0) {
+          b.x = liqCenter.x + (dx / d) * rmax;
+          b.z = liqCenter.y + (dz / d) * rmax;
+          const vr = (b.vx * dx + b.vz * dz) / d;
+          if (vr > 0) {
+            b.vx -= (dx / d) * vr * 1.5;
+            b.vz -= (dz / d) * vr * 1.5;
           }
         }
         if (b.foam < 0 || (!lidOn && b.foam === 0 && Math.random() < dt * 0.5)) continue; // popped
