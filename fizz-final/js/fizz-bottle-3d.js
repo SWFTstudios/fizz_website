@@ -216,7 +216,8 @@ function init(root) {
     specularIntensity: 1,
     envMapIntensity: 1.8,
   };
-  const liquidMat = new THREE.MeshPhysicalMaterial({ ...waterProps, side: THREE.DoubleSide, clippingPlanes: [levelPlane] });
+  // depthWrite off so bubbles inside the water are not hidden behind its front face
+  const liquidMat = new THREE.MeshPhysicalMaterial({ ...waterProps, side: THREE.DoubleSide, depthWrite: false, clippingPlanes: [levelPlane] });
 
   // Water surface: a rippling disc with a bright meniscus ring where it meets the wall
   const surfGeo = new THREE.CircleGeometry(1, 72, 0, Math.PI * 2);
@@ -240,7 +241,7 @@ function init(root) {
     surfGeo.computeVertexNormals();
   }
   const surfBase = surfGeo.attributes.position.array.slice();
-  const surface = new THREE.Mesh(surfGeo, new THREE.MeshPhysicalMaterial({ ...waterProps, thickness: 0.012, side: THREE.DoubleSide }));
+  const surface = new THREE.Mesh(surfGeo, new THREE.MeshPhysicalMaterial({ ...waterProps, thickness: 0.012, side: THREE.DoubleSide, depthWrite: false }));
   surface.visible = false;
   const meniscus = new THREE.Mesh(
     new THREE.RingGeometry(0.955, 1.0, 72, 1).rotateX(-Math.PI / 2),
