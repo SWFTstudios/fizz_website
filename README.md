@@ -275,7 +275,7 @@ The bottle works like the real one. Click the parts on the model, the hotspots, 
 | Piece | File |
 |-------|------|
 | Page | `fizz-final/bottle-3d.html` |
-| Viewer (three.js r170 via import map on jsDelivr) | `fizz-final/js/fizz-bottle-3d.js` |
+| Viewer (three.js r170, self-hosted in `fizz-final/js/vendor/three/`, MIT) | `fizz-final/js/fizz-bottle-3d.js` |
 | Styles | `fizz-final/css/fizz-bottle-3d.css` |
 | Model (1.8 MB, quantized) | `fizz-final/models/fizz-bottle.glb` |
 | Environments (1k HDRIs, about 1.5 MB each, loaded on demand) | `fizz-final/env/*.hdr` |
@@ -283,7 +283,7 @@ The bottle works like the real one. Click the parts on the model, the hotspots, 
 
 The GLB is built from the product FBX (`2026.05.11_Fizz_NZ-SplineAnimation.fbx`) with headless Blender (`pip install bpy`). Parts are joined into the nodes the viewer animates: `Body` (base), `Shell` (Tritan vessel), `Liquid`, `Lid`, `Button`, `Housing` and `Canister`. Materials are renamed so the viewer can restyle them: `Color_Matte`, `Color_Gloss`, `Spout`, `Accent`, `Clear`, `Liquid`, `Brass`, `Canister`, `Canister_Label`. Colorway hex values (matched to the lifestyle photos) live in `COLORWAYS` at the top of `fizz-bottle-3d.js`, and the environment sun directions in `ENVIRONMENTS`.
 
-Environment HDRIs are CC0 from [Poly Haven](https://polyhaven.com/hdris) (Blouberg Sunrise 2, Pedestrian Overpass, San Giuseppe Bridge, Venice Sunset), downsampled to 1k.
+Environment HDRIs are CC0 from [Poly Haven](https://polyhaven.com/hdris) (Blouberg Sunrise 2, Pedestrian Overpass, San Giuseppe Bridge, Venice Sunset), downsampled to 1k and shown as a softly blurred backdrop (no ground projection, which warped the scenes). Cloudflare does not compress `.glb`/`.hdr`, so gzipped `.gz` copies sit beside them; the viewer fetches the `.gz` and inflates it with `DecompressionStream`, falling back to the plain file. Model is decimated to ~42k triangles (600 KB gz). Slow devices drop to a lite path (1x pixels, no transmission water); with no WebGL or modules the photo fallback shows.
 
 ## Page transitions (Barba + Lottie)
 

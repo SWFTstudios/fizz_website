@@ -15,12 +15,32 @@
  *   nodes:     Body (base), Shell, Liquid, Lid, Button, Housing, Canister
  *   materials: Color_Matte, Color_Gloss, Spout, Accent, Clear, Liquid, Canister, Canister_Label, Brass
  */
-import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
-import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { GroundedSkybox } from 'three/addons/objects/GroundedSkybox.js';
+// three.js r170, self-hosted (no CDN, no import map needed)
+import * as THREE from './vendor/three/three.module.min.js';
+import { OrbitControls } from './vendor/three/OrbitControls.js';
+import { GLTFLoader } from './vendor/three/GLTFLoader.js';
+import { RGBELoader } from './vendor/three/RGBELoader.js';
+import { RoomEnvironment } from './vendor/three/RoomEnvironment.js';
+
+// Fetch "<url>.gz" and gunzip it in the browser (static hosting doesn't compress .glb/.hdr),
+// handing back a blob: URL. Falls back to the plain file where DecompressionStream is missing.
+async function gzUrl(url) {
+  if (typeof DecompressionStream === 'undefined') return url;
+  try {
+    const res = await fetch(url + '.gz');
+    if (!res.ok) return url;
+    const buf = new Uint8Array(await res.arrayBuffer());
+    let out = buf;
+    if (buf[0] === 0x1f && buf[1] === 0x8b) {
+      // not already decoded by the server
+      const stream = new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'));
+      out = new Uint8Array(await new Response(stream).arrayBuffer());
+    }
+    return URL.createObjectURL(new Blob([out]));
+  } catch (e) {
+    return url;
+  }
+}
 
 // Colors sampled from the lifestyle photography
 const COLORWAYS = {
@@ -166,7 +186,6 @@ function init(root) {
   shadowGround.receiveShadow = true;
   shadowGround.visible = false;
   scene.add(shadowGround);
-  let skybox = null;
 
   // The bottle sits in a pivot so the sip can tilt it from mid-height
   const pivot = new THREE.Group();
@@ -438,8 +457,9 @@ function init(root) {
 
   /* ---------- load ---------- */
   setStatus('Loading 3D bottle…');
-  new GLTFLoader().load(
-    root.getAttribute('data-model') || 'models/fizz-bottle.glb',
+  const modelUrl = root.getAttribute('data-model') || 'models/fizz-bottle.glb';
+  gzUrl(modelUrl).then((url) => new GLTFLoader().load(
+    url,
     (gltf) => {
       const model = gltf.scene;
       model.updateMatrixWorld(true);
@@ -498,6 +518,7 @@ function init(root) {
 
       applyColor(colorKey, true);
       setEnv(envKey);
+      root.classList.remove('is-fallback');
       root.classList.add('is-ready');
       setStatus('');
       resize();
@@ -510,7 +531,7 @@ function init(root) {
       root.classList.add('is-fallback');
       setStatus('The 3D bottle could not load. Please refresh to try again.');
     }
-  );
+  ));
 
   function prepareLiquid(mesh) {
     // gltf.scene is not in our graph yet, so matrixWorld is bottle space
@@ -665,8 +686,8 @@ function init(root) {
       return;
     }
     root.classList.add('is-env-loading');
-    rgbe.load(
-      env.file,
+    gzUrl(env.file).then((url) => rgbe.load(
+      url,
       (tex) => {
         tex.mapping = THREE.EquirectangularReflectionMapping;
         envCache[k] = tex;
@@ -678,15 +699,9 @@ function init(root) {
         root.classList.remove('is-env-loading');
         setStatus('That environment could not load.');
       }
-    );
+    ));
   }
   function applyEnv(tex, env) {
-    if (skybox) {
-      scene.remove(skybox);
-      skybox.geometry.dispose();
-      skybox.material.dispose();
-      skybox = null;
-    }
     if (!tex) {
       scene.background = studioBg;
       scene.environment = studioEnv;
@@ -696,7 +711,9 @@ function init(root) {
       key.intensity = 1.6;
       key.position.set(0.6, 1.2, 0.9);
       rim.visible = true;
+      scene.backgroundBlurriness = 0;
       blob.visible = true;
+      blob.material.opacity = 0.8;
       shadowGround.visible = false;
       root.classList.remove('is-outdoor');
       return;
@@ -705,10 +722,11 @@ function init(root) {
     scene.environment = tex;
     scene.environmentIntensity = 1;
     renderer.toneMappingExposure = env.exposure;
-    // Ground-projected HDRI: the bottle stands on the scene's own ground
-    skybox = new GroundedSkybox(tex, 1.1, 12);
-    skybox.position.y = 1.1 - 0.001;
-    scene.add(skybox);
+    // Undistorted HDRI behind the bottle, softened like a shallow depth of field.
+    // (Ground projection warped buildings and stretched the 1k pixels.)
+    scene.background = tex;
+    scene.backgroundBlurriness = env.blur != null ? env.blur : 0.22;
+    scene.backgroundIntensity = 1;
     // Shadow light from the HDRI's sun, raised a little so shadows stay readable
     const s = new THREE.Vector3().fromArray(env.sun);
     const el = Math.max(Math.asin(Math.min(1, s.y)), 0.45);
@@ -717,7 +735,8 @@ function init(root) {
     key.color.set(env.warm ? '#ffd2a0' : '#fff4e6');
     key.intensity = env.intensity;
     rim.visible = false;
-    blob.visible = false;
+    blob.visible = true;
+    blob.material.opacity = 0.55;
     shadowGround.visible = true;
     root.classList.add('is-outdoor');
   }
@@ -1067,10 +1086,33 @@ function init(root) {
   const ease = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
   const seg = (x, a, b) => Math.min(1, Math.max(0, (x - a) / (b - a)));
 
+  // Adaptive quality: if the first seconds run slow, drop to a lite path
+  // (1x pixels, no transmission water, cheaper shadows) so low-power phones stay smooth.
+  const perf = { n: 0, sum: 0, lite: false };
+  function goLite() {
+    perf.lite = true;
+    root.classList.add('is-lite');
+    renderer.setPixelRatio(1);
+    renderer.shadowMap.type = THREE.BasicShadowMap;
+    renderer.shadowMap.needsUpdate = true;
+    [liquidMat, surface.material].forEach((m) => {
+      m.transmission = 0;
+      m.transparent = true;
+      m.opacity = 0.42;
+      m.needsUpdate = true;
+    });
+    resize();
+  }
   function frame() {
     requestAnimationFrame(frame);
     if (!visible || document.hidden) return;
-    const dt = Math.min(clock.getDelta(), 0.05);
+    const rawDt = clock.getDelta();
+    if (!perf.lite && root.classList.contains('is-ready') && perf.n < 180) {
+      perf.n++;
+      if (perf.n > 30) perf.sum += rawDt;
+      if (perf.n === 180 && perf.sum / 150 > 1 / 38) goLite();
+    }
+    const dt = Math.min(rawDt, 0.05);
     const t = clock.elapsedTime;
 
     for (let i = tweens.length - 1; i >= 0; i--) {

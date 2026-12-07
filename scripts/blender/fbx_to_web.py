@@ -18,6 +18,7 @@ args = sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:]
 SRC = args[0]
 OUT = args[1]
 RATIO = float(args[2]) if len(args) > 2 else 0.05
+MINF = int(args[3]) if len(args) > 3 else 400  # never decimate a part below this many faces
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.ops.import_scene.fbx(filepath=SRC)
 for o in list(bpy.data.objects):
@@ -72,7 +73,7 @@ for o in meshes:
     f=len(o.data.polygons)
     r=RATIO
     if c=='Shell': r=RATIO*1.2
-    if f*r<400: r=min(1.0,400/f)
+    if f*r<MINF: r=min(1.0,MINF/f)
     if r<1:
         mod=o.modifiers.new('dec','DECIMATE'); mod.ratio=r; mod.use_collapse_triangulate=True
     groups.setdefault(c,[]).append(o)
