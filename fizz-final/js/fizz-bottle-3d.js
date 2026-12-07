@@ -1300,6 +1300,8 @@ function init(root) {
   new ResizeObserver(resize).observe(stage);
   resize();
   applyColor(colorKey, true);
+  // read-only hook for debugging in the console
+  window.__fizz3d = { get jetY() { return jetY; }, get jetX0() { return jetX0; }, get liqMin() { return liqMin; }, get liqMax() { return liqMax; }, J, slosh, state, get jetRate() { return jetRate; }, get fill() { return fill; } };
   frame();
 
   function setStatus(msg) {
