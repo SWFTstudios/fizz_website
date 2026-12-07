@@ -210,8 +210,10 @@ function init() {
     }
     applyColor(colorFor(active));
     place();
-    active.style.visibility = 'hidden';
+    renderer.render(scene, camera);
     cv.style.opacity = '1';
+    const shown = active;
+    setTimeout(() => { if (shown === active) shown.style.visibility = 'hidden'; }, 450); // cross-fade, no blank frame
   }
 
   const io = new IntersectionObserver(
