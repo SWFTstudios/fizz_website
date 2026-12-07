@@ -18,8 +18,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const COLORWAYS = {
   stone: { label: 'Stone', matte: '#e9ebec', gloss: '#f4f5f6', spout: '#ffffff', variant: '51846210421021' },
-  onyx: { label: 'Onyx', matte: '#1f262d', gloss: '#262e36', spout: '#2c343c', variant: '51846210388253' },
-  pacific: { label: 'Pacific', matte: '#2448c8', gloss: '#2a50d6', spout: '#3a5fe0', variant: '51846210519325' },
+  onyx: { label: 'Onyx', matte: '#14181d', gloss: '#1a1f25', spout: '#20262d', variant: '51846210388253' },
+  pacific: { label: 'Pacific', matte: '#1a3cc0', gloss: '#1f44cc', spout: '#2a4fd6', variant: '51846210519325' },
 };
 
 const root = document.querySelector('[data-fizz-3d]');
@@ -53,7 +53,7 @@ function init(root) {
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.05;
+  renderer.toneMappingExposure = 0.95;
   renderer.localClippingEnabled = true;
   stage.appendChild(renderer.domElement);
   renderer.domElement.setAttribute('aria-label', 'Interactive 3D model of the Fizz Bottle. Drag to rotate, scroll or pinch to zoom.');
@@ -62,7 +62,7 @@ function init(root) {
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-  scene.environmentIntensity = 0.9;
+  scene.environmentIntensity = 0.65;
 
   const key = new THREE.DirectionalLight(0xffffff, 1.6);
   key.position.set(0.6, 1.2, 0.9);
@@ -115,7 +115,7 @@ function init(root) {
 
   /* ---------- materials ---------- */
   const mats = {
-    matte: new THREE.MeshPhysicalMaterial({ roughness: 0.5, metalness: 0, clearcoat: 0.15, clearcoatRoughness: 0.5 }),
+    matte: new THREE.MeshPhysicalMaterial({ roughness: 0.55, metalness: 0, specularIntensity: 0.6 }),
     gloss: new THREE.MeshPhysicalMaterial({ roughness: 0.16, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.08 }),
     spout: new THREE.MeshPhysicalMaterial({ roughness: 0.3, metalness: 0, clearcoat: 0.4 }),
     accent: new THREE.MeshStandardMaterial({ color: '#cfd5d9', roughness: 0.6 }),
@@ -124,7 +124,7 @@ function init(root) {
       roughness: 0.04,
       metalness: 0,
       transparent: true,
-      opacity: 0.16,
+      opacity: 0.09,
       specularIntensity: 1,
       clearcoat: 1,
       clearcoatRoughness: 0.03,
@@ -392,7 +392,7 @@ function init(root) {
       else sip = null;
     }
     pivot.rotation.z = -tilt * 1.75; // ~100°, spout (+x) goes down
-    pivot.position.y = 0.15 + tilt * 0.05;
+    pivot.position.set(tilt * 0.06, 0.15 + tilt * 0.03, 0);
 
     // Fill level eases toward its target (refill)
     if (!sip) fill += (fillTarget - fill) * Math.min(1, dt * 1.6);
