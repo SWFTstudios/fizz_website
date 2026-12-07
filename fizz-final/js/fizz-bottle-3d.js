@@ -298,12 +298,16 @@ function init(root) {
   let jetRate = 0; // bubbles per second being injected
   let jetY = 0.08; // bottom of the housing, bottle space (set on load)
   let jetAcc = 0;
+  let ySurfPrev = 0.2;
   let jetX0 = -0.013, jetZ0 = 0;
 
   // Slosh: the surface is a damped spring (slopes sx, sz) kicked by the jet, the lid and the bottle turning
   const slosh = { sx: 0, sz: 0, vx: 0, vz: 0, boil: 0, ring: 0 };
   let lastAz = null, lastAzVel = 0, lastPol = null, lastPolVel = 0, lastLid = 0;
   const sloshEq = { x: 0, z: 0 };
+  // Shake: hold and drag back and forth fast
+  const jig = { x: 0, y: 0, vx: 0, vy: 0 };
+  const shake = { e: 0, ix: 0, iy: 0, lx: null, ly: null, lt: 0, vx: 0, vy: 0 };
   function kick(ax, az) {
     slosh.vx += ax;
     slosh.vz += az;
@@ -798,7 +802,27 @@ function init(root) {
       dragLast.copy(dragHit);
       return;
     }
-    if (e.buttons) return;
+    if (e.buttons) {
+      // measure how hard the bottle is being shaken
+      const now = performance.now() / 1000;
+      if (shake.lx !== null && now > shake.lt) {
+        const dtp = Math.max(0.008, now - shake.lt);
+        const vx = (e.clientX - shake.lx) / dtp, vy = (e.clientY - shake.ly) / dtp;
+        const ax = (vx - shake.vx) / dtp, ay = (vy - shake.vy) / dtp;
+        shake.vx = vx;
+        shake.vy = vy;
+        shake.ix += THREE.MathUtils.clamp(ax, -60000, 60000) * 0.0000012;
+        shake.iy += THREE.MathUtils.clamp(ay, -60000, 60000) * 0.0000012;
+        // reversals at speed build up shake energy
+        shake.e = Math.min(3, shake.e + Math.hypot(ax, ay) * dtp * 0.00009);
+      }
+      shake.lx = e.clientX;
+      shake.ly = e.clientY;
+      shake.lt = now;
+      return;
+    }
+    shake.lx = null;
+    shake.vx = shake.vy = 0;
     const hit = pick(e);
     const k = focusKey(hit);
     renderer.domElement.style.cursor = !hit || hit === 'Shell' ? '' : focus && k === focus && focus !== 'Body' ? 'grab' : hit === 'Body' && state.lid < 0.5 ? '' : 'pointer';
@@ -1044,25 +1068,57 @@ function init(root) {
         // right and forward (horizontal) vectors of the view
         const rx = Math.cos(az), rz = -Math.sin(az);
         const fx = -Math.sin(az), fz = -Math.cos(az);
-        slosh.vx += (rx * acc * 0.011 + fx * pacc * 0.008);
-        slosh.vz += (rz * acc * 0.011 + fz * pacc * 0.008);
+        slosh.vx += (rx * acc * 0.016 + fx * pacc * 0.012);
+        slosh.vz += (rz * acc * 0.016 + fz * pacc * 0.012);
         // while it keeps turning the surface leans against the motion
-        const lean = THREE.MathUtils.clamp(vel, -4, 4) * 0.035;
+        const lean = THREE.MathUtils.clamp(vel, -4, 4) * 0.05;
         sloshEq.x = rx * lean;
         sloshEq.z = rz * lean;
         slosh.ring = Math.max(slosh.ring, Math.min(0.8, Math.abs(vel) * 0.12 + Math.abs(pv) * 0.15));
       }
       lastAz = az;
       lastPol = pol;
+      // Shaking: screen-space jolts push the water; energy churns up bubbles and jiggles the bottle
+      if (shake.ix || shake.iy) {
+        const rx = Math.cos(az), rz = -Math.sin(az);
+        const fx = -Math.sin(az), fz = -Math.cos(az);
+        jig.vx += shake.ix * 0.25;
+        jig.vy -= shake.iy * 0.25;
+        slosh.vx += -rx * shake.ix * 2.2 + fx * shake.iy * 1.2;
+        slosh.vz += -rz * shake.ix * 2.2 + fz * shake.iy * 1.2;
+        slosh.ring = Math.min(1.5, slosh.ring + (Math.abs(shake.ix) + Math.abs(shake.iy)) * 3);
+        shake.ix = shake.iy = 0;
+      }
+      if (shake.e > 0.05) {
+        slosh.boil = Math.max(slosh.boil, Math.min(1.2, shake.e * 0.6));
+        fizzTarget = Math.max(fizzTarget, Math.min(1, shake.e * 0.5));
+        clearTimeout(fizzBurst.t);
+        fizzBurst.t = setTimeout(() => (fizzTarget = 0.06), 2500);
+        // shaken-loose bubbles appear all through the water
+        if (state.lid < 0.01 && insidePoints.length) {
+          let nNew = Math.min(JET_MAX - J.length, Math.round(shake.e * 900 * dt));
+          while (nNew-- > 0) {
+            const q = insidePoints[(Math.random() * insidePoints.length) | 0];
+            J.push({ x: q.x, y: Math.min(q.y, ySurfPrev - 0.004), z: q.z, vx: (Math.random() - 0.5) * 0.3, vy: (Math.random() - 0.3) * 0.2, vz: (Math.random() - 0.5) * 0.3, r: 0.0004 + Math.pow(Math.random(), 2) * 0.0016, foam: 0, ph: Math.random() * 6.28 });
+          }
+        }
+      }
+      shake.e = Math.max(0, shake.e - dt * 1.4);
+      // the bottle itself wobbles a little with the shake (spring back to rest)
+      jig.vx += (-260 * jig.x - 14 * jig.vx) * dt;
+      jig.vy += (-260 * jig.y - 14 * jig.vy) * dt;
+      jig.x += jig.vx * dt;
+      jig.y += jig.vy * dt;
+      bottle.position.set(Math.cos(az) * jig.x, -0.15 + jig.y, -Math.sin(az) * jig.x);
       // Lid twisting and lifting jolts the water
       const dl = state.lid - lastLid;
       lastLid = state.lid;
       if (Math.abs(dl) > 0) kick(dl * 1.6, dl * 0.9);
-      const k = 170, c = 2.4; // ~2 Hz slosh, settles in about 2 s
+      const k = 150, c = 1.5; // ~2 Hz slosh, settles in about 3 s
       slosh.vx += (-k * (slosh.sx - sloshEq.x) - c * slosh.vx) * dt;
       slosh.vz += (-k * (slosh.sz - sloshEq.z) - c * slosh.vz) * dt;
-      slosh.sx = THREE.MathUtils.clamp(slosh.sx + slosh.vx * dt, -0.3, 0.3);
-      slosh.sz = THREE.MathUtils.clamp(slosh.sz + slosh.vz * dt, -0.3, 0.3);
+      slosh.sx = THREE.MathUtils.clamp(slosh.sx + slosh.vx * dt, -0.5, 0.5);
+      slosh.sz = THREE.MathUtils.clamp(slosh.sz + slosh.vz * dt, -0.5, 0.5);
       // While gas is pouring in the surface keeps getting shoved around
       if (jetRate > 50) kick((Math.random() - 0.5) * 6 * dt * (jetRate / 1400), (Math.random() - 0.5) * 6 * dt * (jetRate / 1400));
       slosh.boil = Math.max(fizz > 0.3 ? fizz * 0.8 : 0, slosh.boil - dt * 0.35);
@@ -1071,6 +1127,7 @@ function init(root) {
 
     // Water surface: plane through the fill point, tilted by the slosh
     const ySurf = liqMin + (liqMax - liqMin) * fill;
+    ySurfPrev = ySurf;
     bottle.updateWorldMatrix(true, false);
     tmpV.set(liqCenter.x, ySurf, liqCenter.y).applyMatrix4(bottle.matrixWorld);
     {
