@@ -285,6 +285,28 @@ function init(root) {
   let fizz = 0.06;
   let fizzTarget = 0.06;
 
+  // CO2 jet: when the button is pressed, gas blasts out of the bottom of the housing and churns the water
+  const JET_MAX = reduceMotion ? 220 : 900;
+  const jet = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), bubbleMat, JET_MAX);
+  jet.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  jet.renderOrder = 2;
+  jet.frustumCulled = false;
+  jet.count = 0;
+  bottle.add(jet);
+  const J = []; // live jet bubbles
+  let jetRate = 0; // bubbles per second being injected
+  let jetY = 0.08; // bottom of the housing, bottle space (set on load)
+  let jetAcc = 0;
+  let jetX0 = -0.013, jetZ0 = 0;
+
+  // Slosh: the surface is a damped spring (slopes sx, sz) kicked by the jet, the lid and the bottle turning
+  const slosh = { sx: 0, sz: 0, vx: 0, vz: 0, boil: 0, ring: 0 };
+  let lastAz = null, lastAzVel = 0, lastLid = 0;
+  function kick(ax, az) {
+    slosh.vx += ax;
+    slosh.vz += az;
+  }
+
   /* ---------- sip droplets ---------- */
   const MAX_DROPS = 70;
   const drops = new THREE.InstancedMesh(
@@ -355,6 +377,13 @@ function init(root) {
       // Re-parent, keeping world transforms: Lid + Button + Canister in lidRig, Housing in housingRig
       ['Lid', 'Button', 'Canister'].forEach((n) => parts[n] && lidRig.attach(parts[n]));
       parts.Housing && housingRig.attach(parts.Housing);
+      if (parts.Housing) {
+        const hb = new THREE.Box3().setFromObject(parts.Housing);
+        const bw = bottle.getWorldPosition(new THREE.Vector3());
+        jetY = hb.min.y - bw.y + 0.004;
+        jetX0 = canisterAxis.x;
+        jetZ0 = canisterAxis.z;
+      }
       buttonBaseY = parts.Button ? parts.Button.position.y : 0;
 
       // Hotspot anchors (local to the part they follow)
@@ -640,8 +669,13 @@ function init(root) {
   function fizzBurst() {
     if (fill < 0.05) fillTarget = 0.85;
     fizzTarget = 1;
+    jetRate = reduceMotion ? 250 : 1400;
+    slosh.boil = 1;
+    slosh.ring = 1;
+    const a = Math.random() * Math.PI * 2;
+    kick(Math.cos(a) * 0.9, Math.sin(a) * 0.9);
     clearTimeout(fizzBurst.t);
-    fizzBurst.t = setTimeout(() => (fizzTarget = 0.06), 3800);
+    fizzBurst.t = setTimeout(() => (fizzTarget = 0.06), 4200);
   }
   async function howItWorks() {
     if (busy) return;
@@ -853,12 +887,51 @@ function init(root) {
     if (!sip) fill += (fillTarget - fill) * Math.min(1, dt * 1.6);
     if (levelMeter) levelMeter.style.setProperty('--level', fill.toFixed(3));
 
-    // Water surface: world-horizontal plane through the fill point on the bottle axis
+    // ---- Slosh physics: damped spring on the surface slopes ----
+    {
+      // Turning the bottle (orbiting) acts like rotating it in the hand
+      const az = controls.getAzimuthalAngle();
+      if (lastAz !== null) {
+        let dA = az - lastAz;
+        if (dA > Math.PI) dA -= Math.PI * 2;
+        if (dA < -Math.PI) dA += Math.PI * 2;
+        const vel = dt > 0 ? dA / dt : 0;
+        const acc = dt > 0 ? (vel - lastAzVel) / dt : 0;
+        lastAzVel = vel;
+        // push along the camera's right vector
+        const cx = Math.cos(az), cz = -Math.sin(az);
+        const f = THREE.MathUtils.clamp(acc, -40, 40) * 0.0035;
+        slosh.vx += cx * f;
+        slosh.vz += cz * f;
+      }
+      lastAz = az;
+      // Lid twisting and lifting jolts the water
+      const dl = state.lid - lastLid;
+      lastLid = state.lid;
+      if (Math.abs(dl) > 0) kick(dl * 1.6, dl * 0.9);
+      const k = 170, c = 2.4; // ~2 Hz slosh, settles in about 2 s
+      slosh.vx += (-k * slosh.sx - c * slosh.vx) * dt;
+      slosh.vz += (-k * slosh.sz - c * slosh.vz) * dt;
+      slosh.sx = THREE.MathUtils.clamp(slosh.sx + slosh.vx * dt, -0.3, 0.3);
+      slosh.sz = THREE.MathUtils.clamp(slosh.sz + slosh.vz * dt, -0.3, 0.3);
+      // While gas is pouring in the surface keeps getting shoved around
+      if (jetRate > 50) kick((Math.random() - 0.5) * 6 * dt * (jetRate / 1400), (Math.random() - 0.5) * 6 * dt * (jetRate / 1400));
+      slosh.boil = Math.max(fizz > 0.3 ? fizz * 0.8 : 0, slosh.boil - dt * 0.35);
+      slosh.ring = Math.max(0, slosh.ring - dt * 0.5);
+    }
+
+    // Water surface: plane through the fill point, tilted by the slosh
     const ySurf = liqMin + (liqMax - liqMin) * fill;
     bottle.updateWorldMatrix(true, false);
-    tmpV.set(0, ySurf, 0).applyMatrix4(bottle.matrixWorld);
-    levelPlane.constant = tmpV.y;
-    levelPlane.normal.set(Math.sin(t * 7) * 0.03 * tilt, -1, 0).normalize();
+    tmpV.set(liqCenter.x, ySurf, liqCenter.y).applyMatrix4(bottle.matrixWorld);
+    {
+      const nx = Math.sin(t * 7) * 0.03 * tilt + slosh.sx;
+      const nz = slosh.sz;
+      levelPlane.normal.set(nx, -1, nz);
+      levelPlane.constant = tmpV.y - nx * tmpV.x - nz * tmpV.z;
+      levelPlane.normalize();
+    }
+    const surfAt = (x, z) => ySurf + slosh.sx * (x - liqCenter.x) + slosh.sz * (z - liqCenter.y);
 
     // Surface disc: only while upright (during a sip the clip plane alone reads fine)
     if (liqProfile) {
@@ -869,27 +942,39 @@ function init(root) {
         const r = liqProfile[bi] * 0.992;
         surface.position.set(liqCenter.x, ySurf, liqCenter.y);
         surface.scale.set(r, 1, r);
-        const amp = 0.0005 + fizz * 0.0014; // metres
+        const speed = Math.hypot(slosh.vx, slosh.vz);
+        const amp = 0.0004 + Math.min(0.0015, speed * 0.002) + slosh.ring * 0.0012; // metres
+        const boil = slosh.boil * 0.0022;
+        const jx = (jetX0 - liqCenter.x) / r, jz = (jetZ0 - liqCenter.y) / r;
         const arr = surfGeo.attributes.position.array;
         for (let i = 0; i < arr.length; i += 3) {
           const x = surfBase[i], z = surfBase[i + 2];
           const d = Math.hypot(x, z);
-          arr[i + 1] = amp * (Math.sin(d * 22 - t * 5) * 0.6 + Math.sin(x * 15 + t * 3.1) * 0.25 + Math.sin(z * 17 - t * 2.3) * 0.25) * (1 - d * d * 0.6);
+          const dj = Math.hypot(x - jx, z - jz);
+          let y = slosh.sx * x * r + slosh.sz * z * r;
+          y += amp * (Math.sin(d * 22 - t * 5) * 0.6 + Math.sin(x * 15 + t * 3.1) * 0.25 + Math.sin(z * 17 - t * 2.3) * 0.25) * (1 - d * d * 0.6);
+          if (boil > 0) {
+            // churning dome over the CO2 column plus choppy noise
+            y += boil * (Math.exp(-dj * dj * 6) * (0.8 + 0.4 * Math.sin(t * 23)) + 0.35 * Math.sin(x * 41 + t * 17) * Math.sin(z * 37 - t * 13));
+          }
+          arr[i + 1] = y;
         }
         surfGeo.attributes.position.needsUpdate = true;
         surfGeo.computeVertexNormals();
+        meniscus.position.y = 0.0006;
+        meniscus.rotation.set(-Math.atan(slosh.sz * r), 0, Math.atan(slosh.sx * r));
       }
     }
 
-    // Rising bubbles: a slow trickle, and a real carbonation burst after a push
+    // Rising bubbles: a slow trickle (carbonated water at rest)
     fizz += (fizzTarget - fizz) * Math.min(1, dt * 2.5);
-    bubbles.count = B.length ? Math.round(MAX_BUBBLES * Math.min(1, 0.06 + fizz)) : 0;
+    bubbles.count = B.length ? Math.round(MAX_BUBBLES * Math.min(1, 0.08 + fizz * 0.6)) : 0;
     for (let i = 0; i < bubbles.count; i++) {
       const b = B[i];
       b.y += b.v * (0.6 + fizz * 1.5) * dt;
       b.ph += dt * 6;
       const wob = 0.0008 * Math.sin(b.ph);
-      if (b.y > ySurf - 0.001 || b.y > liqMax) spawnBubble(b, false);
+      if (b.y > surfAt(b.x, b.z) - 0.001 || b.y > liqMax) spawnBubble(b, false);
       const grow = Math.min(1, (b.y - liqMin) / 0.02);
       dummy.position.set(b.x + wob, b.y, b.z + wob * 0.6);
       dummy.scale.setScalar(b.r * (0.4 + 0.6 * grow));
@@ -897,6 +982,98 @@ function init(root) {
       bubbles.setMatrixAt(i, dummy.matrix);
     }
     bubbles.instanceMatrix.needsUpdate = true;
+
+    // CO2 jet: inject, then buoyancy + drag + turbulence, kept inside the wall, foaming at the surface
+    if (liqProfile) {
+      const lidOn = state.lid < 0.01;
+      if (jetRate > 0 && lidOn && fill > 0.05) {
+        jetAcc += jetRate * dt;
+        while (jetAcc >= 1 && J.length < JET_MAX) {
+          jetAcc -= 1;
+          const a = Math.random() * Math.PI * 2;
+          const sp = 0.06 + Math.random() * 0.22;
+          J.push({
+            x: jetX0 + Math.cos(a) * 0.006, y: Math.min(jetY, ySurf - 0.01), z: jetZ0 + Math.sin(a) * 0.006,
+            vx: Math.cos(a) * sp, vy: -0.05 + Math.random() * 0.25, vz: Math.sin(a) * sp,
+            r: 0.0005 + Math.pow(Math.random(), 2) * 0.0022, foam: 0, ph: Math.random() * 6.28,
+          });
+        }
+        if (jetAcc > 1) jetAcc = 0;
+      }
+      // the valve closes after ~0.9 s, then the gas tapers off
+      jetRate = Math.max(0, jetRate - dt * (jetRate > 900 ? 700 : 520));
+      let n = 0;
+      for (let i = 0; i < J.length; i++) {
+        const b = J[i];
+        if (b.foam > 0) {
+          b.foam -= dt;
+          b.y = surfAt(b.x, b.z) - b.r * 0.6;
+          b.x += b.vx * dt;
+          b.z += b.vz * dt;
+          b.vx *= 0.9;
+          b.vz *= 0.9;
+        } else {
+          b.ph += dt * 9;
+          // buoyancy, drag and swirl
+          b.vy += (0.9 + b.r * 200) * dt;
+          const drag = Math.min(1, dt * 4.5);
+          b.vx -= b.vx * drag;
+          b.vy -= b.vy * drag * 0.6;
+          b.vz -= b.vz * drag;
+          b.vx += Math.sin(b.ph + b.y * 140) * 0.35 * dt * (0.4 + fizz);
+          b.vz += Math.cos(b.ph * 1.3 + b.x * 160) * 0.35 * dt * (0.4 + fizz);
+          b.x += b.vx * dt;
+          b.y += b.vy * dt;
+          b.z += b.vz * dt;
+          if (b.y < liqMin + 0.004) {
+            b.y = liqMin + 0.004;
+            b.vy = Math.abs(b.vy) * 0.3;
+          }
+          // keep inside the wall
+          const bi = Math.max(0, Math.min(liqProfile.length - 1, Math.round((b.y - liqMin) / 0.002)));
+          const rmax = liqProfile[bi] - b.r - 0.0015;
+          const dx = b.x - liqCenter.x, dz = b.z - liqCenter.y;
+          const d = Math.hypot(dx, dz);
+          if (d > rmax && d > 0) {
+            b.x = liqCenter.x + (dx / d) * rmax;
+            b.z = liqCenter.y + (dz / d) * rmax;
+            const vr = (b.vx * dx + b.vz * dz) / d;
+            if (vr > 0) {
+              b.vx -= (dx / d) * vr * 1.5;
+              b.vz -= (dz / d) * vr * 1.5;
+            }
+          }
+          // stay out of the housing column while the lid is on
+          if (lidOn && b.y > jetY) {
+            const cx = b.x - jetX0, cz = b.z - jetZ0;
+            const dc = Math.hypot(cx, cz);
+            const rc = 0.02 + b.r;
+            if (dc < rc && dc > 0) {
+              b.x = jetX0 + (cx / dc) * rc;
+              b.z = jetZ0 + (cz / dc) * rc;
+            }
+          }
+          if (b.y >= surfAt(b.x, b.z) - b.r) {
+            b.foam = 0.25 + Math.random() * 0.9;
+            b.vx += (Math.random() - 0.5) * 0.03;
+            b.vz += (Math.random() - 0.5) * 0.03;
+            slosh.vx += (Math.random() - 0.5) * 0.02;
+            slosh.vz += (Math.random() - 0.5) * 0.02;
+          }
+        }
+        if (b.foam < 0 || (!lidOn && b.foam === 0 && Math.random() < dt * 0.5)) continue; // popped
+        J[n++] = b;
+        const wob = 0.0006 * Math.sin(b.ph * 2.1);
+        const sq = b.foam > 0 ? Math.max(0.2, Math.min(1, b.foam * 3)) : 1;
+        dummy.position.set(b.x + wob, b.y, b.z - wob);
+        dummy.scale.set(b.r * sq, b.r * sq * (b.foam > 0 ? 0.55 : 1.15), b.r * sq);
+        dummy.updateMatrix();
+        jet.setMatrixAt(n - 1, dummy.matrix);
+      }
+      J.length = n;
+      jet.count = n;
+      jet.instanceMatrix.needsUpdate = true;
+    }
 
     updateDrops(dt);
     controls.update();
