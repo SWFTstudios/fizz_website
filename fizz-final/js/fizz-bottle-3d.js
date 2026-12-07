@@ -392,7 +392,8 @@ function init(root) {
       else sip = null;
     }
     pivot.rotation.z = -tilt * 1.75; // ~100°, spout (+x) goes down
-    pivot.position.set(tilt * 0.11, 0.15 + tilt * 0.02, 0);
+    pivot.position.set(tilt * 0.04, 0.15 + tilt * 0.02, 0);
+    pivot.scale.setScalar(1 - tilt * 0.24); // ease back so the tilted bottle stays in frame
 
     // Fill level eases toward its target (refill)
     if (!sip) fill += (fillTarget - fill) * Math.min(1, dt * 1.6);
