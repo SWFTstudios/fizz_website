@@ -314,15 +314,16 @@ function init(root) {
       g.rotate(Math.PI / 2);
       if (logo) {
         const lhh = (lh * logo.height) / logo.width;
-        g.drawImage(logo, 0, -lhh * 0.5 - 40, lh, lhh);
+        g.drawImage(logo, 0, -lhh * 0.5 - 60, lh, lhh);
       }
       g.fillStyle = '#e9e9e9';
       g.font = '500 44px system-ui, -apple-system, Segoe UI, sans-serif';
-      g.fillText('C A N I S T E R', 0, 95);
+      const lhh2 = logo ? (lh * logo.height) / logo.width : 340;
+      g.fillText('C A N I S T E R', 0, lhh2 * 0.5 + 2);
       g.font = '600 56px system-ui, -apple-system, Segoe UI, sans-serif';
-      g.fillText('CO₂', lh * 0.66, 100);
+      g.fillText('CO₂', lh * 0.66, lhh2 * 0.5 + 8);
       g.font = '500 24px system-ui, -apple-system, Segoe UI, sans-serif';
-      g.fillText('CAPACITY  1.3 oz / 37g', 0, -lh * 0.33);
+      g.fillText('CAPACITY  1.3 oz / 37g', lh * 0.5, -lhh2 * 0.5 - 90);
       g.restore();
     };
     const logo = new Image();
