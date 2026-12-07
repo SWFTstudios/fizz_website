@@ -1103,14 +1103,18 @@ function init(root) {
     });
     resize();
   }
+  const bgDir = new THREE.Vector3();
+  const bgAxis = new THREE.Vector3();
+  const bgQ = new THREE.Quaternion();
+  let BG_TILT = 0.9;
   function frame() {
     requestAnimationFrame(frame);
     if (!visible || document.hidden) return;
     const rawDt = clock.getDelta();
     if (!perf.lite && root.classList.contains('is-ready') && perf.n < 180) {
       perf.n++;
-      if (perf.n > 30) perf.sum += rawDt;
-      if (perf.n === 180 && perf.sum / 150 > 1 / 38) goLite();
+      if (perf.n > 60) perf.sum += rawDt;
+      if (perf.n === 180 && perf.sum / 120 > 1 / 28) goLite();
     }
     const dt = Math.min(rawDt, 0.05);
     const t = clock.elapsedTime;
@@ -1430,6 +1434,15 @@ function init(root) {
 
     updateDrops(dt);
     controls.update();
+    if (scene.background && scene.background.isTexture && scene.background !== studioBg) {
+      // Telephoto backdrop: keep the scene's horizon in frame as the camera looks down,
+      // the way a product shot on location keeps the street behind the bottle.
+      camera.getWorldDirection(bgDir);
+      const pitch = Math.asin(Math.max(-1, Math.min(1, bgDir.y)));
+      scene.backgroundRotation.set(0, 0, 0);
+      bgQ.setFromAxisAngle(bgAxis.set(-bgDir.z, 0, bgDir.x).normalize(), pitch * BG_TILT);
+      scene.backgroundRotation.setFromQuaternion(bgQ);
+    }
     renderer.render(scene, camera);
     placeHotspots();
   }
@@ -1503,7 +1516,7 @@ function init(root) {
   resize();
   applyColor(colorKey, true);
   // read-only hook for debugging in the console
-  window.__fizz3d = { get jetY() { return jetY; }, get jetX0() { return jetX0; }, get liqMin() { return liqMin; }, get liqMax() { return liqMax; }, J, slosh, state, get jetRate() { return jetRate; }, get fill() { return fill; } };
+  window.__fizz3d = { get jetY() { return jetY; }, get jetX0() { return jetX0; }, get liqMin() { return liqMin; }, get liqMax() { return liqMax; }, J, slosh, state, get jetRate() { return jetRate; }, get fill() { return fill; }, scene, set bgTilt(v) { BG_TILT = v; } };
   frame();
 
   function setStatus(msg) {

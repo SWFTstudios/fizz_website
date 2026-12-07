@@ -275,6 +275,7 @@ The bottle works like the real one. Click the parts on the model, the hotspots, 
 | Piece | File |
 |-------|------|
 | Page | `fizz-final/bottle-3d.html` |
+| Embedded 3D bottle replacing the PNG cutouts (homepage story, PDP gallery): mark an `<img data-fizz-3d-embed>`; colour follows the img src; one shared renderer | `fizz-final/js/fizz-bottle-embed.js` |
 | Viewer (three.js r170, self-hosted in `fizz-final/js/vendor/three/`, MIT) | `fizz-final/js/fizz-bottle-3d.js` |
 | Styles | `fizz-final/css/fizz-bottle-3d.css` |
 | Model (1.8 MB, quantized) | `fizz-final/models/fizz-bottle.glb` |
