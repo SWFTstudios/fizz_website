@@ -261,6 +261,20 @@ Build output goes to `dist/`; the Worker serves it via the `ASSETS` binding.
 
 ---
 
+## Bottle 3D viewer (`fizz-final/bottle-3d.html`)
+
+Interactive Fizz Bottle: drag to rotate, scroll or pinch to zoom, double-click to reset. Switches between the three live colorways (Stone, Onyx, Pacific; `?color=` deep-links one), and animates water, carbonation bubbles (**Fizz it**), a sip (**Take a sip**) and a **Refill**. `bottle.html` links to it ("View in 3D") with the selected color, and "Shop this color" links back with `?color=` preselecting the swatch.
+
+| Piece | File |
+|-------|------|
+| Page | `fizz-final/bottle-3d.html` |
+| Viewer (three.js r170 via import map on jsDelivr) | `fizz-final/js/fizz-bottle-3d.js` |
+| Styles | `fizz-final/css/fizz-bottle-3d.css` |
+| Model (1.7 MB, ~93k triangles, quantized) | `fizz-final/models/fizz-bottle.glb` |
+| Blender pipeline (FBX → GLB) | `scripts/blender/fbx_to_web.py`, `scripts/blender/quantize_glb.py` |
+
+The GLB is built from the product FBX (`2026.05.11_Fizz_NZ-SplineAnimation.fbx`) with headless Blender (`pip install bpy`). Materials are renamed so the viewer can restyle them: `Color_Matte` and `Color_Gloss` (lid, handle, canister column, base), `Spout`, `Accent`, `Clear` (Tritan vessel) and `Liquid`. Colorway hex values live in `COLORWAYS` at the top of `fizz-bottle-3d.js`.
+
 ## Page transitions (Barba + Lottie)
 
 SmoothState was replaced because its fixed timer raced the Lottie duration and only swapped HTML without booting page scripts.
