@@ -963,6 +963,11 @@ function init(root) {
     focus = n;
     const box = partBox(n);
     const c = box.getCenter(new THREE.Vector3());
+    // pull the canister clear of the lid so the handle doesn't hide it
+    if (n === 'Canister' && offsets.Canister.lengthSq() < 1e-4) {
+      tween(offsets.Canister, 'y', -0.14, 750);
+      c.y -= 0.14;
+    }
     const rad = box.getSize(new THREE.Vector3()).length() / 2;
     const dist = Math.max(0.1, (rad / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2))) * 1.15);
     const dir = tmpV.subVectors(camera.position, controls.target).normalize().clone();
