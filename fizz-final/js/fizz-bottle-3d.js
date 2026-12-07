@@ -91,6 +91,28 @@ function init(root) {
   const scene = new THREE.Scene();
   const pmrem = new THREE.PMREMGenerator(renderer);
   const studioEnv = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  // Studio backdrop painted into the scene (same look as the stage CSS) so the water has something to refract
+  const studioBg = (() => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 512;
+    const g = c.getContext('2d');
+    const lin = g.createLinearGradient(0, 0, 0, 512);
+    lin.addColorStop(0, '#12222a');
+    lin.addColorStop(1, '#070e12');
+    g.fillStyle = lin;
+    g.fillRect(0, 0, 512, 512);
+    const rad = g.createRadialGradient(256, 300, 0, 256, 300, 300);
+    rad.addColorStop(0, 'rgba(95,216,255,0.16)');
+    rad.addColorStop(0.45, 'rgba(23,96,122,0.10)');
+    rad.addColorStop(1, 'rgba(7,14,18,0)');
+    g.fillStyle = rad;
+    g.fillRect(0, 0, 512, 512);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  scene.background = studioBg;
   scene.environment = studioEnv;
   scene.environmentIntensity = 0.65;
 
@@ -188,11 +210,11 @@ function init(root) {
     metalness: 0,
     transmission: 1,
     ior: 1.333,
-    thickness: 0.05,
-    attenuationColor: '#d4eef0',
-    attenuationDistance: 0.32,
+    thickness: 0.11,
+    attenuationColor: '#b9e2ea',
+    attenuationDistance: 0.22,
     specularIntensity: 1,
-    envMapIntensity: 1.3,
+    envMapIntensity: 1.8,
   };
   const liquidMat = new THREE.MeshPhysicalMaterial({ ...waterProps, side: THREE.DoubleSide, clippingPlanes: [levelPlane] });
 
@@ -222,7 +244,7 @@ function init(root) {
   surface.visible = false;
   const meniscus = new THREE.Mesh(
     new THREE.RingGeometry(0.955, 1.0, 72, 1).rotateX(-Math.PI / 2),
-    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.32, depthWrite: false, blending: THREE.AdditiveBlending })
+    new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending })
   );
   meniscus.position.y = 0.0006;
   meniscus.renderOrder = 3;
@@ -421,7 +443,7 @@ function init(root) {
       total += area;
       tri.push({ a: a.clone(), b: b.clone(), c: c.clone(), n: n.clone(), cum: total });
     }
-    const COUNT = reduceMotion ? 250 : 650;
+    const COUNT = reduceMotion ? 350 : 1000;
     cling = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 8, 6), bubbleMat, COUNT);
     cling.renderOrder = 2;
     cling.frustumCulled = false;
@@ -437,7 +459,7 @@ function init(root) {
       let u = Math.random(), v = Math.random();
       if (u + v > 1) (u = 1 - u), (v = 1 - v);
       const p = T.a.clone().multiplyScalar(1 - u - v).addScaledVector(T.b, u).addScaledVector(T.c, v);
-      const rad = 0.0003 + Math.pow(Math.random(), 3) * 0.0011;
+      const rad = 0.00035 + Math.pow(Math.random(), 2.5) * 0.0016;
       // Normals may face either way; push toward the water's interior (toward the bottle axis or away from the housing)
       p.addScaledVector(T.n, -rad * 0.8);
       dummy.position.copy(p);
@@ -534,6 +556,7 @@ function init(root) {
       skybox = null;
     }
     if (!tex) {
+      scene.background = studioBg;
       scene.environment = studioEnv;
       scene.environmentIntensity = 0.65;
       renderer.toneMappingExposure = 0.95;
@@ -546,6 +569,7 @@ function init(root) {
       root.classList.remove('is-outdoor');
       return;
     }
+    scene.background = null;
     scene.environment = tex;
     scene.environmentIntensity = 1;
     renderer.toneMappingExposure = env.exposure;
