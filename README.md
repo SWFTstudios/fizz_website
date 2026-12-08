@@ -261,6 +261,30 @@ Build output goes to `dist/`; the Worker serves it via the `ASSETS` binding.
 
 ---
 
+## Bottle 3D viewer (in the `fizz-final/bottle.html` gallery)
+
+Interactive Fizz Bottle over the bottle page gallery: drag to rotate, double-click to reset, tap a part (button, lid, housing, canister) or use the buy-box buttons (Push to fizz, Twist off the lid, Reveal the CO₂ canister, Take a sip, Refill). It shows on the three colorway slides and takes that slide's colorway (`js/fizz-pdp-3d.js` ties it to the gallery); lifestyle slides show the photos. Studio lighting only. `bottle-3d.html` now just redirects to `bottle.html` (keeping `?color=`).
+
+The bottle works like the real one. Click the parts on the model, the hotspots, or the buttons:
+
+- **Push button** on the lid: carbonates the water (bubbles rise from the CO₂ column and cling to the walls). It only fizzes with the lid on.
+- **Lid**: twists off (about 1.5 turns) and lifts, carrying the push button, the canister housing and the canister with it.
+- **Housing**: untwists from the lid to reveal the CO₂ canister. A card and the canister hotspot link to `charge.html`.
+- **How it works** plays the whole sequence; **Take a sip** and **Refill** animate the water.
+
+| Piece | File |
+|-------|------|
+| Page | `fizz-final/bottle.html` (gallery overlay) + `fizz-final/js/fizz-pdp-3d.js` |
+| Embedded 3D bottle replacing the PNG cutouts (homepage story): mark an `<img data-fizz-3d-embed>`; colour follows the img src; one shared renderer | `fizz-final/js/fizz-bottle-embed.js` |
+| Viewer (three.js r170, self-hosted in `fizz-final/js/vendor/three/`, MIT) | `fizz-final/js/fizz-bottle-3d.js` |
+| Styles | `fizz-final/css/fizz-bottle-3d.css` |
+| Model (~900 KB, 600 KB gzipped) | `fizz-final/models/fizz-bottle.glb` |
+| Blender pipeline (FBX → GLB) | `scripts/blender/fbx_to_web.py`, `scripts/blender/quantize_glb.py` |
+
+The GLB is built from the product FBX (`2026.05.11_Fizz_NZ-SplineAnimation.fbx`) with headless Blender (`pip install bpy`). Parts are joined into the nodes the viewer animates: `Body` (base), `Shell` (Tritan vessel), `Liquid`, `Lid`, `Button`, `Housing` and `Canister`. Materials are renamed so the viewer can restyle them: `Color_Matte`, `Color_Gloss`, `Spout`, `Accent`, `Clear`, `Liquid`, `Brass`, `Canister`, `Canister_Label`. Colorway hex values (matched to the lifestyle photos) live in `COLORWAYS` at the top of `fizz-bottle-3d.js`.
+
+Cloudflare does not compress `.glb`, so a gzipped `.gz` copy sits beside it; the viewer fetches the `.gz` and inflates it with `DecompressionStream`, falling back to the plain file. Model is decimated to ~42k triangles (600 KB gz). Slow devices drop to a lite path (1x pixels, no transmission water); with no WebGL or modules the photos show.
+
 ## Page transitions (Barba + Lottie)
 
 SmoothState was replaced because its fixed timer raced the Lottie duration and only swapped HTML without booting page scripts.
