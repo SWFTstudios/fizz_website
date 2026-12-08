@@ -19,7 +19,6 @@
 import * as THREE from './vendor/three/three.module.min.js';
 import { OrbitControls } from './vendor/three/OrbitControls.js';
 import { GLTFLoader } from './vendor/three/GLTFLoader.js';
-import { RGBELoader } from './vendor/three/RGBELoader.js';
 import { RoomEnvironment } from './vendor/three/RoomEnvironment.js';
 
 // Fetch "<url>.gz" and gunzip it in the browser (static hosting doesn't compress .glb/.hdr),
@@ -49,14 +48,6 @@ const COLORWAYS = {
   pacific: { label: 'Pacific', matte: '#2a33b6', gloss: '#2f3ac4', spout: '#3843cc' },
 };
 
-// Poly Haven HDRIs (CC0). sun = direction of the brightest point, used for the shadow light.
-const ENVIRONMENTS = {
-  studio: { label: 'Studio' },
-  beach: { label: 'Beach', file: 'env/beach-1k.hdr', sun: [-0.929, 0.144, -0.342], intensity: 2.2, exposure: 0.9 },
-  park: { label: 'Park', file: 'env/park-1k.hdr', sun: [0.627, 0.046, 0.778], intensity: 2.6, exposure: 0.85 },
-  city: { label: 'City', file: 'env/city-1k.hdr', sun: [0.71, 0.479, 0.516], intensity: 2.6, exposure: 0.85 },
-  sunset: { label: 'Golden hour', file: 'env/sunset-1k.hdr', sun: [0.807, 0.058, 0.587], intensity: 1.8, exposure: 0.95, warm: true },
-};
 
 const CAPTIONS = {
   lidOff: 'Twist the lid off. The CO₂ housing comes out with it. Click any part to examine it.',
@@ -77,7 +68,6 @@ function init(root) {
   const card = root.querySelector('[data-fizz-3d-card]');
   const colorLabel = root.querySelector('[data-fizz-3d-color]');
   const swatches = Array.from(root.querySelectorAll('[data-fizz-3d-swatch]'));
-  const envButtons = Array.from(root.querySelectorAll('[data-fizz-3d-env]'));
   const hotspots = Array.from(root.querySelectorAll('[data-fizz-3d-hotspot]'));
   const levelMeter = root.querySelector('[data-fizz-3d-level]');
   const cartLink = root.querySelector('[data-fizz-3d-buy]');
@@ -86,7 +76,9 @@ function init(root) {
 
   const params = new URLSearchParams(location.search);
   let colorKey = COLORWAYS[(params.get('color') || '').toLowerCase()] ? params.get('color').toLowerCase() : 'stone';
-  let envKey = ENVIRONMENTS[(params.get('env') || '').toLowerCase()] ? params.get('env').toLowerCase() : 'studio';
+  // Embedded (bottle page gallery): colour comes from data-colorway, no URL writes, no wheel zoom
+  const embedded = root.hasAttribute('data-fizz-3d-embedded');
+  if (embedded && COLORWAYS[root.getAttribute('data-colorway')]) colorKey = root.getAttribute('data-colorway');
 
   /* ---------- renderer / scene ---------- */
   let renderer;
@@ -102,8 +94,7 @@ function init(root) {
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 0.95;
   renderer.localClippingEnabled = true;
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = false; // studio only: the soft blob is the ground shadow
   stage.appendChild(renderer.domElement);
   renderer.domElement.setAttribute('aria-label', 'Interactive 3D model of the Fizz Bottle. Drag to rotate, scroll or pinch to zoom, click a part to use it.');
   renderer.domElement.setAttribute('role', 'img');
@@ -168,6 +159,7 @@ function init(root) {
   controls.maxPolarAngle = Math.PI / 2 - 0.02; // stay above the ground
   controls.autoRotate = !reduceMotion;
   controls.autoRotateSpeed = 1.2;
+  if (embedded) controls.enableZoom = false; // keep the page scrolling
   controls.update();
   controls.addEventListener('start', () => setSpin(false));
   renderer.domElement.addEventListener('dblclick', resetView);
@@ -180,12 +172,6 @@ function init(root) {
   blob.rotation.x = -Math.PI / 2;
   blob.position.y = 0.0005;
   scene.add(blob);
-  const shadowGround = new THREE.Mesh(new THREE.PlaneGeometry(3, 3), new THREE.ShadowMaterial({ opacity: 0.45 }));
-  shadowGround.rotation.x = -Math.PI / 2;
-  shadowGround.position.y = 0.0008;
-  shadowGround.receiveShadow = true;
-  shadowGround.visible = false;
-  scene.add(shadowGround);
 
   // The bottle sits in a pivot so the sip can tilt it from mid-height
   const pivot = new THREE.Group();
@@ -517,7 +503,6 @@ function init(root) {
       anchors.canister = { obj: lidRig, local: new THREE.Vector3(cc.x, cc.y - 0.02, cc.z + 0.017), normal: new THREE.Vector3(0, 0, 1) };
 
       applyColor(colorKey, true);
-      setEnv(envKey);
       root.classList.remove('is-fallback');
       root.classList.add('is-ready');
       setStatus('');
@@ -660,87 +645,12 @@ function init(root) {
   }
   radioKeys(swatches, (s) => applyColor(s.getAttribute('data-fizz-3d-swatch')));
 
-  /* ---------- environments ---------- */
-  const rgbe = new RGBELoader();
-  const envCache = {};
-  let envToken = 0;
-  function setEnv(k) {
-    if (!ENVIRONMENTS[k]) return;
-    envKey = k;
-    const env = ENVIRONMENTS[k];
-    envButtons.forEach((b) => {
-      const on = b.getAttribute('data-fizz-3d-env') === k;
-      b.classList.toggle('is-active', on);
-      b.setAttribute('aria-checked', String(on));
-      b.tabIndex = on ? 0 : -1;
-    });
-    root.setAttribute('data-env', k);
-    updateUrl();
-    const token = ++envToken;
-    if (!env.file) {
-      applyEnv(null, env);
-      return;
-    }
-    if (envCache[k]) {
-      applyEnv(envCache[k], env);
-      return;
-    }
-    root.classList.add('is-env-loading');
-    gzUrl(env.file).then((url) => rgbe.load(
-      url,
-      (tex) => {
-        tex.mapping = THREE.EquirectangularReflectionMapping;
-        envCache[k] = tex;
-        if (token === envToken) applyEnv(tex, env);
-        root.classList.remove('is-env-loading');
-      },
-      undefined,
-      () => {
-        root.classList.remove('is-env-loading');
-        setStatus('That environment could not load.');
-      }
-    ));
+  if (embedded) {
+    new MutationObserver(() => {
+      const k = root.getAttribute('data-colorway');
+      if (k && k !== colorKey && mats.matte) applyColor(k);
+    }).observe(root, { attributes: true, attributeFilter: ['data-colorway'] });
   }
-  function applyEnv(tex, env) {
-    if (!tex) {
-      scene.background = studioBg;
-      scene.environment = studioEnv;
-      scene.environmentIntensity = 0.65;
-      renderer.toneMappingExposure = 0.95;
-      key.color.set('#ffffff');
-      key.intensity = 1.6;
-      key.position.set(0.6, 1.2, 0.9);
-      rim.visible = true;
-      scene.backgroundBlurriness = 0;
-      blob.visible = true;
-      blob.material.opacity = 0.8;
-      shadowGround.visible = false;
-      root.classList.remove('is-outdoor');
-      return;
-    }
-    scene.background = null;
-    scene.environment = tex;
-    scene.environmentIntensity = 1;
-    renderer.toneMappingExposure = env.exposure;
-    // Undistorted HDRI behind the bottle, softened like a shallow depth of field.
-    // (Ground projection warped buildings and stretched the 1k pixels.)
-    scene.background = tex;
-    scene.backgroundBlurriness = env.blur != null ? env.blur : 0.08;
-    scene.backgroundIntensity = 1;
-    // Shadow light from the HDRI's sun, raised a little so shadows stay readable
-    const s = new THREE.Vector3().fromArray(env.sun);
-    const el = Math.max(Math.asin(Math.min(1, s.y)), 0.45);
-    const az = Math.atan2(s.z, s.x);
-    key.position.set(Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)).multiplyScalar(1.5);
-    key.color.set(env.warm ? '#ffd2a0' : '#fff4e6');
-    key.intensity = env.intensity;
-    rim.visible = false;
-    blob.visible = true;
-    blob.material.opacity = 0.55;
-    shadowGround.visible = true;
-    root.classList.add('is-outdoor');
-  }
-  radioKeys(envButtons, (b) => setEnv(b.getAttribute('data-fizz-3d-env')));
 
   /* ---------- tweens ---------- */
   const tweens = [];
@@ -1069,9 +979,9 @@ function init(root) {
 
   function updateUrl() {
     const url = new URL(location.href);
+    if (embedded) return;
     url.searchParams.set('color', colorKey);
-    if (envKey === 'studio') url.searchParams.delete('env');
-    else url.searchParams.set('env', envKey);
+    url.searchParams.delete('env');
     history.replaceState(null, '', url);
   }
 
@@ -1093,8 +1003,6 @@ function init(root) {
     perf.lite = true;
     root.classList.add('is-lite');
     renderer.setPixelRatio(1);
-    renderer.shadowMap.type = THREE.BasicShadowMap;
-    renderer.shadowMap.needsUpdate = true;
     [liquidMat, surface.material].forEach((m) => {
       m.transmission = 0;
       m.transparent = true;
@@ -1103,10 +1011,6 @@ function init(root) {
     });
     resize();
   }
-  const bgDir = new THREE.Vector3();
-  const bgAxis = new THREE.Vector3();
-  const bgQ = new THREE.Quaternion();
-  let BG_TILT = 0.9;
   function frame() {
     requestAnimationFrame(frame);
     if (!visible || document.hidden) return;
@@ -1434,15 +1338,6 @@ function init(root) {
 
     updateDrops(dt);
     controls.update();
-    if (scene.background && scene.background.isTexture && scene.background !== studioBg) {
-      // Telephoto backdrop: keep the scene's horizon in frame as the camera looks down,
-      // the way a product shot on location keeps the street behind the bottle.
-      camera.getWorldDirection(bgDir);
-      const pitch = Math.asin(Math.max(-1, Math.min(1, bgDir.y)));
-      scene.backgroundRotation.set(0, 0, 0);
-      bgQ.setFromAxisAngle(bgAxis.set(-bgDir.z, 0, bgDir.x).normalize(), pitch * BG_TILT);
-      scene.backgroundRotation.setFromQuaternion(bgQ);
-    }
     renderer.render(scene, camera);
     placeHotspots();
   }
@@ -1516,7 +1411,7 @@ function init(root) {
   resize();
   applyColor(colorKey, true);
   // read-only hook for debugging in the console
-  window.__fizz3d = { get jetY() { return jetY; }, get jetX0() { return jetX0; }, get liqMin() { return liqMin; }, get liqMax() { return liqMax; }, J, slosh, state, get jetRate() { return jetRate; }, get fill() { return fill; }, scene, set bgTilt(v) { BG_TILT = v; } };
+  window.__fizz3d = { get jetY() { return jetY; }, get jetX0() { return jetX0; }, get liqMin() { return liqMin; }, get liqMax() { return liqMax; }, J, slosh, state, get jetRate() { return jetRate; }, get fill() { return fill; } };
   frame();
 
   function setStatus(msg) {

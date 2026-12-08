@@ -261,9 +261,9 @@ Build output goes to `dist/`; the Worker serves it via the `ASSETS` binding.
 
 ---
 
-## Bottle 3D viewer (`fizz-final/bottle-3d.html`)
+## Bottle 3D viewer (in the `fizz-final/bottle.html` gallery)
 
-Interactive Fizz Bottle: drag to rotate, scroll or pinch to zoom, double-click to reset. Switches between the three live colorways (Stone, Onyx, Pacific; `?color=` deep-links one) and five settings (Studio, Beach, Park, City, Sunset; `?env=` deep-links one). `bottle.html` links to it ("View in 3D") with the selected color, and "Shop this color" links back with `?color=` preselecting the swatch.
+Interactive Fizz Bottle over the bottle page gallery: drag to rotate, double-click to reset, tap a part (button, lid, housing, canister) or use the buy-box buttons (Push to fizz, Twist off the lid, Reveal the CO₂ canister, Take a sip, Refill). It shows on the three colorway slides and takes that slide's colorway (`js/fizz-pdp-3d.js` ties it to the gallery); lifestyle slides show the photos. Studio lighting only. `bottle-3d.html` now just redirects to `bottle.html` (keeping `?color=`).
 
 The bottle works like the real one. Click the parts on the model, the hotspots, or the buttons:
 
@@ -274,17 +274,16 @@ The bottle works like the real one. Click the parts on the model, the hotspots, 
 
 | Piece | File |
 |-------|------|
-| Page | `fizz-final/bottle-3d.html` |
-| Embedded 3D bottle replacing the PNG cutouts (homepage story, PDP gallery): mark an `<img data-fizz-3d-embed>`; colour follows the img src; one shared renderer | `fizz-final/js/fizz-bottle-embed.js` |
+| Page | `fizz-final/bottle.html` (gallery overlay) + `fizz-final/js/fizz-pdp-3d.js` |
+| Embedded 3D bottle replacing the PNG cutouts (homepage story): mark an `<img data-fizz-3d-embed>`; colour follows the img src; one shared renderer | `fizz-final/js/fizz-bottle-embed.js` |
 | Viewer (three.js r170, self-hosted in `fizz-final/js/vendor/three/`, MIT) | `fizz-final/js/fizz-bottle-3d.js` |
 | Styles | `fizz-final/css/fizz-bottle-3d.css` |
-| Model (1.8 MB, quantized) | `fizz-final/models/fizz-bottle.glb` |
-| Environments (1k HDRIs, about 1.5 MB each, loaded on demand) | `fizz-final/env/*.hdr` |
+| Model (~900 KB, 600 KB gzipped) | `fizz-final/models/fizz-bottle.glb` |
 | Blender pipeline (FBX → GLB) | `scripts/blender/fbx_to_web.py`, `scripts/blender/quantize_glb.py` |
 
-The GLB is built from the product FBX (`2026.05.11_Fizz_NZ-SplineAnimation.fbx`) with headless Blender (`pip install bpy`). Parts are joined into the nodes the viewer animates: `Body` (base), `Shell` (Tritan vessel), `Liquid`, `Lid`, `Button`, `Housing` and `Canister`. Materials are renamed so the viewer can restyle them: `Color_Matte`, `Color_Gloss`, `Spout`, `Accent`, `Clear`, `Liquid`, `Brass`, `Canister`, `Canister_Label`. Colorway hex values (matched to the lifestyle photos) live in `COLORWAYS` at the top of `fizz-bottle-3d.js`, and the environment sun directions in `ENVIRONMENTS`.
+The GLB is built from the product FBX (`2026.05.11_Fizz_NZ-SplineAnimation.fbx`) with headless Blender (`pip install bpy`). Parts are joined into the nodes the viewer animates: `Body` (base), `Shell` (Tritan vessel), `Liquid`, `Lid`, `Button`, `Housing` and `Canister`. Materials are renamed so the viewer can restyle them: `Color_Matte`, `Color_Gloss`, `Spout`, `Accent`, `Clear`, `Liquid`, `Brass`, `Canister`, `Canister_Label`. Colorway hex values (matched to the lifestyle photos) live in `COLORWAYS` at the top of `fizz-bottle-3d.js`.
 
-Environment HDRIs are CC0 from [Poly Haven](https://polyhaven.com/hdris) (Blouberg Sunrise 2, Pedestrian Overpass, San Giuseppe Bridge, Venice Sunset), downsampled to 1k and shown as a softly blurred backdrop (no ground projection, which warped the scenes). Cloudflare does not compress `.glb`/`.hdr`, so gzipped `.gz` copies sit beside them; the viewer fetches the `.gz` and inflates it with `DecompressionStream`, falling back to the plain file. Model is decimated to ~42k triangles (600 KB gz). Slow devices drop to a lite path (1x pixels, no transmission water); with no WebGL or modules the photo fallback shows.
+Cloudflare does not compress `.glb`, so a gzipped `.gz` copy sits beside it; the viewer fetches the `.gz` and inflates it with `DecompressionStream`, falling back to the plain file. Model is decimated to ~42k triangles (600 KB gz). Slow devices drop to a lite path (1x pixels, no transmission water); with no WebGL or modules the photos show.
 
 ## Page transitions (Barba + Lottie)
 
