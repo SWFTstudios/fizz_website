@@ -523,3 +523,29 @@ a.fizz-3d-buy {
   font-size: 0.8125rem;
 }
 .fizz-3d:not(.is-ready) .pdp-3d-stage { pointer-events: none; }
+
+/* Embedded viewers: let the page scroll vertically through them on touch */
+.fizz-3d[data-fizz-3d-embedded] .fizz-3d-stage { touch-action: pan-y; }
+
+/* ---------- bottle.html "Inside the bottle": numbered parts on the 3D bottle ---------- */
+.hiw-3d-stage {
+  position: absolute;
+  inset: 0;
+  height: auto;
+  border-radius: inherit;
+  background: transparent;
+}
+.hiw-figure.is-ready .fizz-3d-fallback-img { visibility: hidden; }
+.hiw-figure.is-fallback .hiw-3d-stage canvas { display: none; }
+.hiw-3d-stage .hiw-marker {
+  left: 0;
+  top: 0;
+  z-index: 2;
+  transition: opacity 0.25s ease, scale 0.25s ease, background-color 0.25s;
+}
+.hiw-3d-stage .hiw-marker.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+.hiw-figure:not(.is-ready) .hiw-3d-stage .hiw-marker { opacity: 0; }
+.hiw-3d-stage .fizz-3d-hint { bottom: 1rem; }
