@@ -4,12 +4,14 @@
  * The viewer's stage sits over the gallery stage. It shows while one of the three bottle slides
  * is active (the gallery marks the stage .is-studio and data-tone 0/1/2) and takes that slide's
  * colorway; on lifestyle slides it hides so the photos show. The 3D action buttons in the buy box
- * bring the bottle back first if a photo is showing. Pointer drags on the 3D stage orbit the
+ * bring the bottle back first if a photo is showing. The "Inside the bottle" 3D figure follows
+ * the same colorway. Pointer drags on the 3D stage orbit the
  * bottle instead of swiping the gallery.
  */
 (function () {
   'use strict';
-  var root = document.querySelector('[data-fizz-3d-embedded]');
+  var root = document.querySelector('.pdp-hero[data-fizz-3d]');
+  var anatomy = document.querySelector('[data-fizz-3d-anatomy]');
   var stage = document.querySelector('[data-gallery-stage]');
   var view = root && root.querySelector('[data-fizz-3d-stage]');
   if (!root || !stage || !view) return;
@@ -20,6 +22,8 @@
     var tone = parseInt(stage.getAttribute('data-tone'), 10);
     view.classList.toggle('is-off', !studio);
     if (studio && TONES[tone]) root.setAttribute('data-colorway', TONES[tone]);
+    // "Inside the bottle" figure shows the colorway picked above
+    if (anatomy && root.getAttribute('data-colorway')) anatomy.setAttribute('data-colorway', root.getAttribute('data-colorway'));
   }
   new MutationObserver(sync).observe(stage, { attributes: true, attributeFilter: ['class', 'data-tone'] });
   sync();

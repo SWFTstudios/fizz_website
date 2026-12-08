@@ -263,7 +263,7 @@ Build output goes to `dist/`; the Worker serves it via the `ASSETS` binding.
 
 ## Bottle 3D viewer (in the `fizz-final/bottle.html` gallery)
 
-Interactive Fizz Bottle over the bottle page gallery: drag to rotate, double-click to reset, tap a part (button, lid, housing, canister) or use the buy-box buttons (Push to fizz, Twist off the lid, Reveal the CO₂ canister, Take a sip, Refill). It shows on the three colorway slides and takes that slide's colorway (`js/fizz-pdp-3d.js` ties it to the gallery); lifestyle slides show the photos. Studio lighting only. `bottle-3d.html` now just redirects to `bottle.html` (keeping `?color=`).
+Interactive Fizz Bottle over the bottle page gallery: drag to rotate, double-click to reset, tap a part (button, lid, housing, canister) or use the buy-box buttons (Push to fizz, Twist off the lid, Reveal the CO₂ canister, Take a sip, Refill). It shows on the three colorway slides and takes that slide's colorway (`js/fizz-pdp-3d.js` ties it to the gallery); lifestyle slides show the photos. Studio lighting only. The "Inside the bottle" figure is a second viewer (`data-fizz-3d-anatomy`): numbered markers pinned to the parts (button, carry loop, fill line, body, canister base), no auto-spin, colorway following the gallery. `bottle-3d.html` now just redirects to `bottle.html` (keeping `?color=`).
 
 The bottle works like the real one. Click the parts on the model, the hotspots, or the buttons:
 

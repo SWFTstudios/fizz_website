@@ -58,8 +58,8 @@ const CAPTIONS = {
   needLid: 'Put the lid back on to fizz.',
 };
 
-const root = document.querySelector('[data-fizz-3d]');
-if (root) init(root);
+// One viewer per [data-fizz-3d] root (bottle page: the gallery and the "Inside the bottle" figure)
+document.querySelectorAll('[data-fizz-3d]').forEach((root) => init(root));
 
 function init(root) {
   const stage = root.querySelector('[data-fizz-3d-stage]');
@@ -78,6 +78,8 @@ function init(root) {
   let colorKey = COLORWAYS[(params.get('color') || '').toLowerCase()] ? params.get('color').toLowerCase() : 'stone';
   // Embedded (bottle page gallery): colour comes from data-colorway, no URL writes, no wheel zoom
   const embedded = root.hasAttribute('data-fizz-3d-embedded');
+  // Anatomy figure: numbered markers pinned to parts, no auto-spin so they stay readable
+  const anatomy = root.hasAttribute('data-fizz-3d-anatomy');
   if (embedded && COLORWAYS[root.getAttribute('data-colorway')]) colorKey = root.getAttribute('data-colorway');
 
   /* ---------- renderer / scene ---------- */
@@ -145,6 +147,7 @@ function init(root) {
 
   const camera = new THREE.PerspectiveCamera(32, 1, 0.01, 40);
   const HOME = new THREE.Vector3(0.36, 0.26, 0.62);
+  if (anatomy) HOME.multiplyScalar(0.74); // the figure is narrow: bring the bottle up to fill it
   const BASE_TARGET_Y = 0.145;
   camera.position.copy(HOME);
 
@@ -157,7 +160,7 @@ function init(root) {
   controls.maxDistance = 1.4;
   controls.minPolarAngle = 0.15;
   controls.maxPolarAngle = Math.PI / 2 - 0.02; // stay above the ground
-  controls.autoRotate = !reduceMotion;
+  controls.autoRotate = !reduceMotion && !anatomy;
   controls.autoRotateSpeed = 1.2;
   if (embedded) controls.enableZoom = false; // keep the page scrolling
   controls.update();
@@ -225,7 +228,9 @@ function init(root) {
   const liquidMat = new THREE.MeshPhysicalMaterial({ ...waterProps, side: THREE.DoubleSide, depthWrite: false, clippingPlanes: [levelPlane] });
 
   // Water surface: a rippling disc with a bright meniscus ring where it meets the wall
-  const surfGeo = new THREE.CircleGeometry(1, 72, 0, Math.PI * 2);
+  // Built from scratch: reusing CircleGeometry left its 74-vertex normal buffer behind, which
+  // computeVertexNormals() keeps, so draws read past it (GL_INVALID_OPERATION on Chrome/ANGLE).
+  const surfGeo = new THREE.BufferGeometry();
   {
     // add rings of vertices so the surface can ripple
     const rings = 10, segs = 72, verts = [], idx = [];
@@ -242,7 +247,6 @@ function init(root) {
     }
     surfGeo.setIndex(idx);
     surfGeo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
-    surfGeo.deleteAttribute('uv');
     surfGeo.computeVertexNormals();
   }
   const surfBase = surfGeo.attributes.position.array.slice();
@@ -501,6 +505,39 @@ function init(root) {
       anchors.lid = { obj: lidRig, local: new THREE.Vector3(0.0, 0.252, 0.05), normal: new THREE.Vector3(0, 0, 1) };
       anchors.housing = { obj: housingRig, local: new THREE.Vector3(0, 0.13, 0.02), normal: new THREE.Vector3(0, 0, 1) };
       anchors.canister = { obj: lidRig, local: new THREE.Vector3(cc.x, cc.y - 0.02, cc.z + 0.017), normal: new THREE.Vector3(0, 0, 1) };
+      if (anatomy) {
+        // 1 push button, 2 carry loop (the lid's furthest point from the bottle axis), 3 fill line,
+        // 4 Tritan body, 5 canister base
+        const sb = new THREE.Box3().setFromObject(parts.Shell);
+        const bodyB = new THREE.Box3().setFromObject(parts.Body);
+        const lb = new THREE.Box3().setFromObject(parts.Liquid);
+        const sc = sb.getCenter(new THREE.Vector3());
+        const loop = new THREE.Vector3();
+        let far = -1;
+        const lp = new THREE.Vector3();
+        parts.Lid.traverse((o) => {
+          if (!o.isMesh) return;
+          const pa = o.geometry.attributes.position;
+          for (let i = 0; i < pa.count; i += 3) {
+            lp.fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld);
+            const d = Math.hypot(lp.x - sc.x, lp.z - sc.z);
+            if (d > far && lp.y < bb.max.y - 0.01) {
+              far = d;
+              loop.copy(lp);
+            }
+          }
+        });
+        const out = new THREE.Vector3(loop.x - sc.x, 0, loop.z - sc.z).normalize();
+        anchors.part1 = anchors.button;
+        anchors.part2 = { obj: lidRig, local: loop, normal: out };
+        // fill line and body sit on the wall facing the default camera
+        const rw = (sb.max.x - sb.min.x) / 2;
+        const d3 = new THREE.Vector3(0.55, 0, 0.83);
+        const d4 = new THREE.Vector3(0.95, 0, 0.3).normalize();
+        anchors.part3 = { obj: bottle, local: new THREE.Vector3(sc.x + d3.x * rw * 0.97, lb.max.y, sc.z + d3.z * rw * 0.97), normal: d3 };
+        anchors.part4 = { obj: bottle, local: new THREE.Vector3(sc.x + d4.x * rw * 0.95, sb.min.y + (sb.max.y - sb.min.y) * 0.4, sc.z + d4.z * rw * 0.95), normal: d4 };
+        anchors.part5 = { obj: bottle, local: new THREE.Vector3(sc.x, (bodyB.min.y + bodyB.max.y) / 2, bodyB.max.z), normal: new THREE.Vector3(0, 0, 1) };
+      }
 
       applyColor(colorKey, true);
       root.classList.remove('is-fallback');
